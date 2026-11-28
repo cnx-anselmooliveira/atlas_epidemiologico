@@ -171,8 +171,11 @@ services:
         - traefik.http.routers.atlas-${ATLAS_ENV}-mlflow.rule=Host(`${MLFLOW_HOST:-mlflow.invalid}`)
         - traefik.http.routers.atlas-${ATLAS_ENV}-mlflow.entrypoints=websecure
         - traefik.http.routers.atlas-${ATLAS_ENV}-mlflow.tls.certresolver=letsencryptresolver
-        - traefik.http.routers.atlas-${ATLAS_ENV}-mlflow.middlewares=atlas-${ATLAS_ENV}-admin
-        - traefik.http.middlewares.atlas-${ATLAS_ENV}-admin.ipallowlist.sourcerange=${ADMIN_ALLOWED_CIDRS:-127.0.0.1/32}
+        # Lista própria, separada da do Airflow (add-cloud-run-training): o treino no Cloud Run sai por IPs
+        # variáveis, então o padrão é aberto e quem protege é o login do MLflow (MLFLOW_AUTH). Para fechar,
+        # MLFLOW_ALLOWED_CIDRS com as faixas permitidas.
+        - traefik.http.routers.atlas-${ATLAS_ENV}-mlflow.middlewares=atlas-${ATLAS_ENV}-mlflow-ips
+        - traefik.http.middlewares.atlas-${ATLAS_ENV}-mlflow-ips.ipallowlist.sourcerange=${MLFLOW_ALLOWED_CIDRS:-0.0.0.0/0,::/0}
         - traefik.http.services.atlas-${ATLAS_ENV}-mlflow.loadbalancer.server.port=5000
 
   # Clona a branch do ambiente (hml ou main) num volume que o Airflow lê somente leitura. O link `current`

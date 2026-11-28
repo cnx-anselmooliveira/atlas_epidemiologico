@@ -113,7 +113,7 @@ Depois de cada imagem publicada em `hml`, o CI chama o webhook e o Portainer ref
 
 1. O Postgres cria os bancos `airflow`, `mlflow` e `mlflow_auth` e os usuários `airflow` e `mlflow` (cada um só conecta nos próprios bancos). Isso só acontece com o volume vazio; para trocar uma senha depois, use `ALTER ROLE ... PASSWORD ...` no Postgres e atualize a variável.
 2. O serviço `airflow-init` roda uma vez (migra o banco e cria o admin) e aparece como concluído; o scheduler, o dag-processor, o triggerer e o api-server esperam a migração e ficam saudáveis sozinhos. A cada novo deploy o init roda de novo, sem efeito (é idempotente).
-3. Confira no Portainer, ou na VPS, com `docker service ls`: todos `1/1`, o `airflow-init` como concluído. O site em `FRONTEND_HOST`, a API em `API_HOST`, o Airflow (usuário `admin`, senha `AIRFLOW_ADMIN_PASSWORD`) e o MLflow (usuário e senha de `MLFLOW_ADMIN_*`) respondem; os dois últimos só a partir das origens de `ADMIN_ALLOWED_CIDRS`.
+3. Confira no Portainer, ou na VPS, com `docker service ls`: todos `1/1`, o `airflow-init` como concluído. O site em `FRONTEND_HOST`, a API em `API_HOST`, o Airflow (usuário `admin`, senha `AIRFLOW_ADMIN_PASSWORD`) e o MLflow (usuário e senha de `MLFLOW_ADMIN_*`) respondem. O Airflow só a partir das origens de `ADMIN_ALLOWED_CIDRS`; o MLflow, de qualquer origem (o treino no Cloud Run sai por IPs variáveis) e com login, a menos que `MLFLOW_ALLOWED_CIDRS` restrinja.
 4. Para conferir a leitura do backend: `GET /forecast/figures/<modelo>/<arquivo>.png` devolve 200 `image/png`.
 
 ### 6. Produção
