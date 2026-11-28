@@ -16,10 +16,13 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 DEFAULT_BASE = "/tmp/atlas"
+# repositório público de onde o treino fora do Airflow baixa os notebooks de uma versão (ATLAS_REPO)
+DEFAULT_REPO = "cnx-anselmooliveira/atlas_epidemiologico"
 NOTEBOOK_FILE = "forecast_pipeline.ipynb"
 # modelos com notebook próprio em <ATLAS_NOTEBOOKS_DIR>/<modelo>/<modelo>.ipynb
 MODEL_NOTEBOOKS = ("baseline_bayes", "catboost", "svr", "lstm", "chronos", "ensemble")
@@ -130,6 +133,67 @@ def notebooks_dir() -> Path:
     return Path(os.environ.get("ATLAS_NOTEBOOKS_DIR") or DEFAULT_NOTEBOOKS_DIR)
 
 
+def _download(url: str, timeout: float = 120) -> Any:
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "atlas-ml"})
+    return urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 (URL montada só com SHA validado)
+
+
+def fetch_notebooks(
+    sha: str,
+    base: str | os.PathLike[str] | None = None,
+    repo: str | None = None,
+    download: Callable[[str], Any] | None = None,
+) -> Path:
+    """Pasta com os notebooks da versão `sha` (commit do repositório), para quem roda fora do git-sync.
+
+    Baixa o tarball do commit no GitHub (repositório público `ATLAS_REPO`) e extrai só `ml/notebooks/`
+    para `<base>/<sha>` (padrão /tmp/atlas-notebooks). Já extraída, reaproveita. `local` (ou vazio) usa a
+    cópia da imagem. Versão inexistente ou erro de rede: falha antes de qualquer treino.
+    """
+    import tarfile
+    import urllib.error
+
+    if not sha or sha == LOCAL:
+        return Path(DEFAULT_NOTEBOOKS_DIR)
+    if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+        raise ValueError(f"Versão dos notebooks inválida: {sha!r} (esperado o SHA de um commit)")
+    repo = repo or os.environ.get("ATLAS_REPO") or DEFAULT_REPO
+    destino = Path(base or os.environ.get("ATLAS_NOTEBOOKS_CACHE") or "/tmp/atlas-notebooks") / sha
+    pronto = destino / ".completo"
+    if pronto.is_file():
+        return destino
+    url = f"https://codeload.github.com/{repo}/tar.gz/{sha}"
+    try:
+        resposta = (download or _download)(url)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise RuntimeError(
+                f"Versão dos notebooks {sha} não encontrada em github.com/{repo} (commit inexistente?)"
+            ) from exc
+        raise RuntimeError(f"Falha ao baixar os notebooks {sha} de {url}: HTTP {exc.code}") from exc
+    except OSError as exc:
+        raise RuntimeError(f"Falha ao baixar os notebooks {sha} de {url}: {exc}") from exc
+    shutil.rmtree(destino, ignore_errors=True)
+    destino.mkdir(parents=True)
+    extraidos = 0
+    with resposta, tarfile.open(fileobj=resposta, mode="r|gz") as tar:
+        for membro in tar:
+            # <repo>-<sha>/ml/notebooks/<resto>: só a pasta dos notebooks, sem o prefixo
+            partes = membro.name.split("/", 3)
+            if len(partes) < 4 or partes[1:3] != ["ml", "notebooks"] or not partes[3]:
+                continue
+            membro.name = partes[3]
+            tar.extract(membro, destino, filter="data")  # recusa caminho para fora e links perigosos
+            extraidos += membro.isfile()
+    if not extraidos:
+        shutil.rmtree(destino, ignore_errors=True)
+        raise RuntimeError(f"O commit {sha} de github.com/{repo} não tem notebooks em ml/notebooks/")
+    pronto.write_text(url, encoding="utf-8")
+    return destino
+
+
 def check_notebook_version(expected: str | None) -> str:
     """Falha se o notebook mudou desde o início da execução da DAG (um merge no meio dela).
 
@@ -182,6 +246,33 @@ def ingest_to_mlflow(run_id: str, path: str | os.PathLike[str], artifact_path: s
         raise ValueError(f"Formato não suportado (use .parquet ou .json): {file}")
     mlflow.MlflowClient().log_artifact(run_id, str(file), artifact_path=artifact_path)
     return f"{artifact_path}/{file.name}" if artifact_path else file.name
+
+
+def model_notebook_params(
+    horizon: int,
+    window: int,
+    seed: int,
+    pipeline_run: str,
+    data_version: str,
+    fonte: str = "",
+    base_runs: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Parâmetros do notebook de um modelo, os mesmos no Airflow e no container do Cloud Run.
+
+    `data_version` é a versão da gold registrada no início da execução (o notebook falha se a gold
+    mudou). `base_runs` só no ensemble: as runs dos modelos empilhados deste horizonte.
+    """
+    params: dict[str, Any] = {
+        "horizon": int(horizon),
+        "window": int(window),
+        "seed": int(seed),
+        "pipeline_run": pipeline_run,
+        "data_version_esperada": data_version,
+        "fonte": fonte or "",
+    }
+    if base_runs:
+        params["base_runs"] = dict(base_runs)
+    return params
 
 
 def run_model_notebook(
