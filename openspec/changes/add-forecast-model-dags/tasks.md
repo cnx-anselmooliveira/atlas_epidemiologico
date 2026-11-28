@@ -21,7 +21,7 @@
 
 ## 4. Integração em hml
 
-- [ ] 4.1 Com a aprovação do usuário: conferir o `airflow-dag-processor` de hml na imagem atual (redeploy com *re-pull* se ainda estiver em rollback), promover por PR `dev` → `hml` (pipeline completo, porque muda workflows) e verificar no Airflow de hml as seis DAGs despausadas, o orquestrador com a forma nova e nenhum erro de importação
+- [x] 4.1 Com a aprovação do usuário: conferir o `airflow-dag-processor` de hml na imagem atual (redeploy com *re-pull* se ainda estiver em rollback), promover por PR `dev` → `hml` (pipeline completo, porque muda workflows) e verificar no Airflow de hml as seis DAGs despausadas, o orquestrador com a forma nova e nenhum erro de importação
 - [ ] 4.2 Em hml, com a aprovação do usuário (substitui a execução local, por decisão do usuário): disparar `atlas_forecast_svr` sozinha seguindo o `airflow/README.md` (`horizons=[1]`: treina e registra, sem `compare` nem exportação, pasta removida) e depois o orquestrador completo; verificar seis runs de modelo `<run_id>__<modelo>` com o mesmo `atlas.pipeline_run` no MLflow, o ensemble usando as bases desse `pipeline_run`, a `compare` por horizonte, a exportação disparada e as pastas das execuções removidas; depois abrir um PR só com uma docstring de DAG e verificar a via rápida (jobs dispensados pulados, `ci-ok` verde, `ml.yml` não disparado, tempo total registrado no PR)
 
 ## Workflow follow-up
