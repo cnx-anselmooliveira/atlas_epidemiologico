@@ -17,6 +17,7 @@ Imagem do servidor de rastreamento. Os metadados ficam no Postgres. Os artefatos
 | `MLFLOW_FLASK_SERVER_SECRET_KEY` | com auth | Chave fixa do CSRF; tem de ser a mesma entre reinícios |
 | `MLFLOW_ALLOWED_HOSTS` | na VPS | Ex.: `mlflow.dengue.contovisual.com.br` (proteção contra DNS rebinding) |
 | `MLFLOW_WORKERS` | — | Processos do servidor (padrão 2) |
+| `MLFLOW_SERVER_ENABLE_JOB_EXECUTION` | — | Variável do próprio MLflow 3.x. Ligada por padrão, sobe um executor de jobs com ~9 processos (~2 GB). O stack a desliga (`false`) |
 
 \* Ou `MLFLOW_ARTIFACTS_DESTINATION`.
 

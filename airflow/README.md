@@ -62,7 +62,7 @@ ingestao_sinan ─► modelagem_dbt ─► decidir_treino ─► treino_previsao
   - treino: se a versão atual da gold não é a `atlas.data_version` dos 24 modelos vigentes (alias do ambiente) no MLflow, ou se falta algum.
 - **Forçar:** dispare a `etl_brasil` com `{"forcar_dbt": true}` ou `{"forcar_treino": true}`; ou dispare cada DAG sozinha.
 - **Falha:** as etapas seguintes não rodam e a `etl_brasil` fica com falha; o site continua com a gold e as previsões anteriores.
-- **Recursos (VPS de hml):** pool `atlas_treino` com 2 vagas (criado pelo `init.sh`; LSTM, Bayesiano e Chronos ocupam as duas), `ATLAS_THREADS=2`, scheduler limitado a 3 CPUs e 3,5 GB no stack.
+- **Recursos (VPS de hml):** pool `atlas_treino` com 2 vagas (criado pelo `init.sh`; LSTM, Bayesiano e Chronos ocupam as duas), `ATLAS_THREADS=1`, scheduler limitado a 3 CPUs e 3,5 GB no stack.
 
 ### ingestao_sinan_brasil e dbt_brasil (sync do SINAN + Cosmos)
 
