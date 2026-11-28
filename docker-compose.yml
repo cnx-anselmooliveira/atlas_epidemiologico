@@ -46,8 +46,9 @@ x-airflow-env: &airflow-env
   MLFLOW_TRACKING_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:?}
   GCP_PROJECT: ${GCP_PROJECT:-ppgcc-dengue-project}
   # Chave da service account de treino: Docker secret montado como arquivo, nunca o conteúdo
-  # threads por tarefa de treino (VPS de 4 CPUs; o pool atlas_treino limita os pesados)
-  ATLAS_THREADS: ${ATLAS_THREADS:-2}
+  # threads por tarefa de treino (VPS de 4 CPUs; o pool atlas_treino limita os pesados). 1 desde o OOM
+  # global de 28/11/2026: com 2, os processos do joblib da busca do SVR passavam da memória livre do nó
+  ATLAS_THREADS: ${ATLAS_THREADS:-1}
   # Teto de tarefas simultâneas do Airflow inteiro: o LocalExecutor roda tudo dentro do scheduler,
   # e tarefas demais o deixam sem heartbeat (o health check falha e o Swarm o reinicia)
   AIRFLOW__CORE__PARALLELISM: ${AIRFLOW_PARALLELISM:-6}
@@ -138,6 +139,10 @@ services:
       MLFLOW_FLASK_SERVER_SECRET_KEY: ${MLFLOW_FLASK_SECRET_KEY:?}
       MLFLOW_ALLOWED_HOSTS: ${MLFLOW_HOST:-mlflow.invalid},mlflow,mlflow:5000
       MLFLOW_WORKERS: ${MLFLOW_WORKERS:-1}
+      # O MLflow 3.x sobe por padrão um executor de jobs (avaliação de GenAI, otimização de prompts) com
+      # ~9 processos huey de ~220 MB: quase os 2 GB do serviço, sem uso aqui. Desligado, o servidor fica
+      # em ~0,5 GB e sobra memória na VPS para o treino (OOM global de 28/11/2026).
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: ${MLFLOW_SERVER_ENABLE_JOB_EXECUTION:-false}
     # Primeira subida: migra os bancos mlflow e mlflow_auth, o que passa da janela da imagem
     # (40 s + 3 × 30 s) e fazia o Swarm matar o container no meio. Mesma sonda, janela maior.
     healthcheck:
