@@ -178,6 +178,8 @@ services:
       GCP_PROJECT: ${GCP_PROJECT:-ppgcc-dengue-project}
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/training-sa.json
       REDIS_URL: redis://redis:6379/0
+      # lê gold_dev e forecast_dev (regra do ATLAS_ENV)
+      ATLAS_ENV: dev
     volumes:
       - ../backend/app:/app/app
       - ./secrets:/secrets:ro

@@ -22,18 +22,19 @@ from atlas_ml.tracking import atlas_run
 
 PROJECT = "ppgcc-dengue-project"
 CASES_TABLE_NAME = "gold_dengue_casos_provaveis_uf_semanal"
+# sufixo dos datasets por ambiente: prod usa os nomes limpos (mudança invert-env-dataset-naming)
+SUFIXOS = {"dev": "_dev", "hml": "_hml", "prod": ""}
 
 
 def cases_table(env: str = "dev") -> str:
-    """Gold de casos prováveis do ambiente: `gold` em dev, `gold_<ambiente>` em hml e prod.
+    """Gold de casos prováveis do ambiente: `gold_dev` em dev, `gold_hml` em hml e `gold` em prod.
 
-    Mesma regra do Airflow (atlas_ingest/ambiente.py) e do dbt (macro generate_schema_name).
+    Mesmo mapa do Airflow (atlas_ingest/ambiente.py), do dbt (macro generate_schema_name) e do backend.
     """
     env = (env or "").strip().lower()
-    if env not in ("dev", "hml", "prod"):
+    if env not in SUFIXOS:
         raise ValueError(f"Ambiente inválido: {env!r} (use dev, hml ou prod)")
-    dataset = "gold" if env == "dev" else f"gold_{env}"
-    return f"{PROJECT}.{dataset}.{CASES_TABLE_NAME}"
+    return f"{PROJECT}.gold{SUFIXOS[env]}.{CASES_TABLE_NAME}"
 
 
 # Tabela de dev (compatibilidade); o treino usa cases_table(settings.atlas_env)

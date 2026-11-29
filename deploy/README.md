@@ -119,7 +119,7 @@ Depois de cada imagem publicada em `hml`, o CI chama o webhook e o Portainer ref
 
 ### 6. Produção
 
-O stack `atlas-prod` é o mesmo arquivo lido da branch `main`, com `ATLAS_ENV=prod`, `IMAGE_TAG=X.Y` (a versão publicada, **nunca** a tag móvel `hml`), os hosts e secrets `atlas_prod_...` próprios. O deploy de produção só é acionado por tag `vX.Y` em `main`, depois da aprovação do Environment `prod`. Conferência: `docker service ls --format '{{.Name}} {{.Image}}'` deve mostrar só tags de versão nos serviços do `atlas-prod`.
+O stack `atlas-prod` é o mesmo arquivo lido da branch `main`, com `ATLAS_ENV=prod` (datasets `bronze`, `silver`, `gold` e `forecast` sem sufixo e landing `landing/sinan/dengue/`; hml usa `*_hml` e dev `*_dev`), `IMAGE_TAG=X.Y` (a versão publicada, **nunca** a tag móvel `hml`), os hosts e secrets `atlas_prod_...` próprios. O deploy de produção só é acionado por tag `vX.Y` em `main`, depois da aprovação do Environment `prod`. Conferência: `docker service ls --format '{{.Name}} {{.Image}}'` deve mostrar só tags de versão nos serviços do `atlas-prod`.
 
 ## Jupyter de exploração (hml)
 

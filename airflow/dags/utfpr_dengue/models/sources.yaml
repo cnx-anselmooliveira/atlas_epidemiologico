@@ -114,12 +114,12 @@ sources:
     description: >
       Microdados de dengue do SINAN publicados pelo OpenDataSUS (Ministério da
       Saúde), carregados pela DAG ingestao_sinan_brasil: o arquivo
-      original fica em gs://ppgcc-bucket/landing/<ambiente>/sinan/dengue/ (em
-      dev, landing/sinan/dengue/; espelho da origem) e cada ano vira uma
+      original fica em gs://ppgcc-bucket/landing/<dev|hml>/sinan/dengue/ (em
+      prod, landing/sinan/dengue/; espelho da origem) e cada ano vira uma
       partição da tabela bronze do ambiente, sem transformação.
     database: ppgcc-dengue-project
-    # bronze em dev, bronze_hml em hml, bronze_prod em prod (mesma regra da macro generate_schema_name)
-    schema: "bronze{{ '' if (env_var('ATLAS_ENV', 'dev') | trim | lower) == 'dev' else '_' ~ (env_var('ATLAS_ENV', 'dev') | trim | lower) }}"
+    # bronze_dev em dev, bronze_hml em hml, bronze em prod (mesmo mapa da macro generate_schema_name)
+    schema: "bronze{{ {'dev': '_dev', 'hml': '_hml', 'prod': ''}[env_var('ATLAS_ENV', 'dev') | trim | lower] }}"
     tables:
       - name: sinan_dengue_opendatasus
         description: >
@@ -143,13 +143,13 @@ sources:
       Casos de dengue da Argentina publicados pelo Ministério da Saúde no dataset
       "Vigilancia de las enfermedades por virus del Dengue y Zika" (datos.salud.gob.ar,
       CC BY 4.0), carregados pela DAG ingestao_argentina: os arquivos ficam em
-      gs://ppgcc-bucket/landing/<ambiente>/argentina/dengue/ e cada ano vira uma partição
+      gs://ppgcc-bucket/landing/<dev|hml>/argentina/dengue/ (prod: landing/argentina/dengue/) e cada ano vira uma partição
       da bronze do ambiente, já no esquema único (a ingestão normaliza as variantes da fonte
       e desfaz colunas publicadas trocadas). Para cada ano vale só o arquivo publicado por
       último que o cobre.
     database: ppgcc-dengue-project
-    # bronze em dev, bronze_hml em hml, bronze_prod em prod (mesma regra da macro generate_schema_name)
-    schema: "bronze{{ '' if (env_var('ATLAS_ENV', 'dev') | trim | lower) == 'dev' else '_' ~ (env_var('ATLAS_ENV', 'dev') | trim | lower) }}"
+    # bronze_dev em dev, bronze_hml em hml, bronze em prod (mesmo mapa da macro generate_schema_name)
+    schema: "bronze{{ {'dev': '_dev', 'hml': '_hml', 'prod': ''}[env_var('ATLAS_ENV', 'dev') | trim | lower] }}"
     tables:
       - name: bronze_dengue_argentina_arquivos
         description: >
