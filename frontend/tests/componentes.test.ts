@@ -28,7 +28,9 @@ describe('SectionCard', () => {
 	});
 
 	it('seção em breve: sem link, com selo', async () => {
-		const html = await container.renderToString(SectionCard, { props: { secao: secao('qualidade-dos-dados') } });
+		// nenhuma seção do registro está em breve hoje: uma seção fictícia
+		const planejada = { ...secao('mapa'), id: 'planejada', status: 'em-breve' as const };
+		const html = await container.renderToString(SectionCard, { props: { secao: planejada } });
 		expect(html).not.toContain('<a ');
 		expect(html).toContain('Em breve');
 		expect(html).toContain('data-status="em-breve"');

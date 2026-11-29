@@ -1,0 +1,292 @@
+---
+// Qualidade dos dados: completude da classificação final e uso das regras de substituição (data
+// dos sintomas e UF de residência) nas notificações do SINAN, no Brasil e por UF, no ano
+// escolhido (?ano=2024), com faixas fixas por indicador e a evolução desde 2000.
+import BackendError from '../components/BackendError.astro';
+import DataTable, { type Celula } from '../components/DataTable.astro';
+import EmptyState from '../components/EmptyState.astro';
+import FilterForm from '../components/FilterForm.astro';
+import Icon from '../components/Icon.astro';
+import KpiCard from '../components/KpiCard.astro';
+import KpiStrip from '../components/KpiStrip.astro';
+import PageHeader from '../components/PageHeader.astro';
+import QualityStrip from '../components/QualityStrip.astro';
+import SourceNote from '../components/SourceNote.astro';
+import { nomeDaUf } from '../data/ufs';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { parseAno } from '../lib/filtros';
+import { formatarInteiro, formatarSemana } from '../lib/format';
+import {
+	INDICADORES,
+	NIVEIS,
+	ORIGEM_POPULACAO,
+	type ResumoQualidade,
+	faixasDe,
+	qualidadePorAno,
+	qualidadePorUf,
+	rotuloNivel,
+} from '../lib/qualidade';
+import { anoEmAndamento, anosDisponiveis, ultimaSemana } from '../lib/series';
+import { gold } from '../lib/server/gold';
+import { carregar } from '../lib/server/pagina';
+
+const dados = await carregar(Astro, async () => {
+	const g = await gold();
+	const brasil = await g.serieBrasil();
+	const anos = anosDisponiveis(brasil);
+	if (!anos.length) return { brasil, anos, filtro: null, ufs: [] };
+	const filtro = parseAno(Astro.url.searchParams.get('ano'), anos);
+	return { brasil, anos, filtro, ufs: await g.ufsDoAno(filtro.ano) };
+});
+
+const filtro = dados?.filtro ?? null;
+const ano = filtro?.ano;
+const porAno = dados ? qualidadePorAno(dados.brasil) : [];
+const doAno = porAno.find((a) => a.ano === ano);
+const porUf = dados ? qualidadePorUf(dados.ufs) : [];
+const disponivel = !!doAno?.disponivel;
+const emAndamento = dados && ano ? anoEmAndamento(dados.brasil, ano) : false;
+const ultima = dados ? ultimaSemana(dados.brasil) : undefined;
+const ufsGraves = porUf.filter((u) => u.pior === 'orange' || u.pior === 'red').length;
+
+const pct = (n: number) => (Number.isFinite(n) ? `${n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : '—');
+const faixa = rotuloNivel;
+const celulaPct = (r: ResumoQualidade, id: string): Celula => ({
+	texto: pct(r.pct[id]),
+	nivel: r.nivel[id],
+	rotuloNivel: faixa(r.nivel[id]),
+});
+const indicador = (id: string) => INDICADORES.find((i) => i.id === id)!;
+const kpi = (id: string) => ({
+	valor: doAno ? pct(doAno.pct[id]) : '—',
+	nota: doAno ? `${faixa(doAno.nivel[id])} · ${formatarInteiro(doAno.casos[id])} notificações` : undefined,
+});
+
+// classificação final: as categorias somam as notificações (prováveis = todas menos descartadas)
+const composicao = doAno
+	? (() => {
+			const c = doAno.casos;
+			const confirmadas = doAno.provaveis - c['inconclusivas'] - c['sem-classificacao'] - c['fora-do-dicionario'];
+			const partes = [
+				{ nome: 'Confirmadas', n: confirmadas },
+				{ nome: 'Descartadas', n: doAno.descartadas },
+				{ nome: 'Sem classificação final', n: c['sem-classificacao'] },
+				{ nome: 'Inconclusivas', n: c['inconclusivas'] },
+				{ nome: 'Fora do dicionário', n: c['fora-do-dicionario'] },
+			];
+			return partes.map((p) => ({
+				categoria: p.nome,
+				notificacoes: formatarInteiro(p.n),
+				parcela: { texto: pct((p.n / doAno.notificacoes) * 100), proporcao: doAno.notificacoes ? p.n / doAno.notificacoes : 0 },
+			}));
+		})()
+	: [];
+
+const colunasIndicadores = INDICADORES.map((i) => ({ chave: i.id, rotulo: i.curto, numerica: true }));
+const linhasUf = porUf.map((u) => ({
+	uf: nomeDaUf(u.uf),
+	notificacoes: formatarInteiro(u.notificacoes),
+	...Object.fromEntries(INDICADORES.map((i) => [i.id, celulaPct(u, i.id)])),
+	silencio: `${u.semanasSemNotificacao} de ${u.semanas}`,
+	populacao: u.origemPopulacao ? ORIGEM_POPULACAO[u.origemPopulacao] : '—',
+}));
+const linhasAno = [...porAno].reverse().map((a) => ({
+	ano: dados && anoEmAndamento(dados.brasil, a.ano) ? `${a.ano} (em andamento)` : String(a.ano),
+	notificacoes: formatarInteiro(a.notificacoes),
+	...Object.fromEntries(INDICADORES.map((i) => [i.id, celulaPct(a, i.id)])),
+}));
+const linhasFaixas = INDICADORES.map((i) => ({
+	indicador: i.rotulo,
+	...Object.fromEntries(faixasDe(i).map((f) => [f.nivel, { texto: f.texto, nivel: f.nivel, rotuloNivel: f.rotulo }])),
+}));
+const titulo = 'Qualidade dos dados';
+---
+
+<BaseLayout
+	titulo={ano ? `${titulo} · ${ano}` : titulo}
+	descricao={`Completude da classificação final e preenchimento da data dos sintomas e da UF de residência nas notificações de dengue do SINAN${ano ? ` em ${ano}` : ''}.`}
+>
+	<PageHeader titulo={titulo} subtitulo="Classificação final e preenchimento dos campos das notificações de dengue do SINAN, no Brasil e em cada UF.">
+		<Fragment slot="meta">
+			{ultima && <SourceNote geradoEm={ultima.gold_generated_at} />}
+		</Fragment>
+		{filtro && dados && <FilterForm slot="acoes" ano={{ valor: filtro.ano, opcoes: dados.anos }} rotulo="Ano dos indicadores" />}
+		{
+			filtro?.ajustado && (
+				<div class="ds-callout ds-callout--warning" role="status">
+					<Icon nome="alert" />
+					<div>
+						Não há dados para “{filtro.pedido}”. Exibindo <strong>{filtro.ano}</strong>, o ano mais recente.
+					</div>
+				</div>
+			)
+		}
+		{
+			disponivel && emAndamento && ultima && (
+				<div class="ds-callout">
+					<Icon nome="info" />
+					<div>
+						<strong>{ano} ainda está em andamento</strong>: dados até {formatarSemana(ultima.epi_year, ultima.epi_week)}. As
+						investigações levam semanas para encerrar, então a fração sem classificação final é alta nas semanas recentes e cai
+						nas próximas atualizações.
+					</div>
+				</div>
+			)
+		}
+		{
+			disponivel && doAno && (
+				<KpiStrip rotulo={`Indicadores de qualidade de ${ano}`}>
+					<KpiCard
+						destaque
+						rotulo={`Notificações em ${ano}`}
+						valor={formatarInteiro(doAno.notificacoes)}
+						nota={`${formatarInteiro(doAno.provaveis)} casos prováveis`}
+					/>
+					<KpiCard rotulo="Sem classificação final" {...kpi('sem-classificacao')} ajuda={indicador('sem-classificacao').descricao} />
+					<KpiCard rotulo="Data dos sintomas substituída" {...kpi('data-substituida')} ajuda={indicador('data-substituida').descricao} />
+					<KpiCard
+						rotulo="UFs em faixa grave ou crítica"
+						valor={`${ufsGraves} de ${porUf.length}`}
+						ajuda="UFs com pelo menos um indicador na faixa grave ou crítica no ano."
+					/>
+				</KpiStrip>
+			)
+		}
+	</PageHeader>
+
+	<div class="ds-container ds-stack ds-stack--xl ds-main">
+		{dados === null && <BackendError />}
+		{dados && !doAno && <EmptyState texto={ano ? `Não há notificações para ${ano}.` : undefined} />}
+		{
+			dados && doAno && !disponivel && (
+				<EmptyState texto="Os indicadores de qualidade ainda não estão disponíveis na API de dados. Tente de novo após a próxima atualização." />
+			)
+		}
+		{
+			disponivel && doAno && (
+				<>
+					<div class="ds-layout">
+						<section class="ds-card ds-span-7" aria-labelledby="indicadores-ano">
+							<div class="ds-card__header">
+								<div>
+									<h2 class="ds-card__title" id="indicadores-ano">Indicadores de {ano} — Brasil</h2>
+									<p class="ds-card__subtitle">% das notificações; menor é melhor em todos</p>
+								</div>
+							</div>
+							<DataTable
+								colunas={[
+									{ chave: 'indicador', rotulo: 'Indicador' },
+									{ chave: 'notificacoes', rotulo: 'Notificações', numerica: true },
+									{ chave: 'pct', rotulo: '% do total', numerica: true },
+									{ chave: 'faixa', rotulo: 'Faixa' },
+								]}
+								linhas={INDICADORES.map((i) => ({
+									indicador: i.rotulo,
+									notificacoes: formatarInteiro(doAno.casos[i.id]),
+									pct: celulaPct(doAno, i.id),
+									faixa: faixa(doAno.nivel[i.id]),
+								}))}
+								legenda={`Indicadores de qualidade das notificações de ${ano} — Brasil`}
+								compacta
+							/>
+						</section>
+						<section class="ds-card ds-span-5" aria-labelledby="classificacao-ano">
+							<div class="ds-card__header">
+								<div>
+									<h2 class="ds-card__title" id="classificacao-ano">Classificação final — {ano}</h2>
+									<p class="ds-card__subtitle">{formatarInteiro(doAno.notificacoes)} notificações</p>
+								</div>
+							</div>
+							<DataTable
+								colunas={[
+									{ chave: 'categoria', rotulo: 'Classificação' },
+									{ chave: 'notificacoes', rotulo: 'Notificações', numerica: true },
+									{ chave: 'parcela', rotulo: 'Parcela', numerica: true },
+								]}
+								linhas={composicao}
+								legenda={`Notificações de ${ano} por classificação final — Brasil`}
+								compacta
+							/>
+						</section>
+					</div>
+
+					<QualityStrip
+						titulo="Faixas por ano — Brasil"
+						subtitulo={`${porAno[0].ano} a ${porAno.at(-1)!.ano} · clique num ano para ver os indicadores dele`}
+						anos={porAno}
+						anoAtual={ano}
+					/>
+
+					<section class="ds-paper" aria-labelledby="por-uf">
+						<header class="ds-section__header">
+							<h2 class="ds-section__title" id="por-uf">Por UF — {ano}</h2>
+						</header>
+						<p class="ds-section__desc">
+							Da UF com o pior indicador para a melhor. “Semanas sem notificação” conta as semanas do ano em que a UF não
+							notificou nenhum caso: muitas semanas seguidas podem indicar falha no envio, não ausência de dengue.
+						</p>
+						<DataTable
+							colunas={[
+								{ chave: 'uf', rotulo: 'UF' },
+								{ chave: 'notificacoes', rotulo: 'Notificações', numerica: true },
+								...colunasIndicadores,
+								{ chave: 'silencio', rotulo: 'Semanas sem notificação', numerica: true },
+								{ chave: 'populacao', rotulo: 'População' },
+							]}
+							linhas={linhasUf}
+							legenda={`Indicadores de qualidade por UF em ${ano} (% das notificações)`}
+							compacta
+							primeiraFixa
+						/>
+					</section>
+
+					<section class="ds-paper" aria-labelledby="por-ano">
+						<header class="ds-section__header">
+							<h2 class="ds-section__title" id="por-ano">Valores por ano — Brasil</h2>
+						</header>
+						<DataTable
+							colunas={[{ chave: 'ano', rotulo: 'Ano epidemiológico' }, { chave: 'notificacoes', rotulo: 'Notificações', numerica: true }, ...colunasIndicadores]}
+							linhas={linhasAno}
+							legenda="Indicadores de qualidade por ano epidemiológico — Brasil (% das notificações)"
+							compacta
+							rolagem
+							primeiraFixa
+						/>
+					</section>
+
+					<section class="ds-paper" aria-labelledby="faixas">
+						<header class="ds-section__header">
+							<h2 class="ds-section__title" id="faixas">Como ler as faixas</h2>
+						</header>
+						<p class="ds-section__desc">
+							Cada indicador é uma parcela das notificações e cai numa de quatro faixas fixas, as mesmas em qualquer ano ou UF.
+							Uma faixa ruim não invalida os números, mas pede cautela ao comparar anos ou UFs.
+						</p>
+						<DataTable
+							colunas={[
+								{ chave: 'indicador', rotulo: 'Indicador' },
+								{ chave: 'green', rotulo: NIVEIS.green.rotulo },
+								{ chave: 'yellow', rotulo: NIVEIS.yellow.rotulo },
+								{ chave: 'orange', rotulo: NIVEIS.orange.rotulo },
+								{ chave: 'red', rotulo: NIVEIS.red.rotulo },
+							]}
+							linhas={linhasFaixas}
+							legenda="Faixas de cada indicador (% das notificações)"
+							compacta
+						/>
+						<div class="ds-accordion ds-mt-4">
+							{
+								INDICADORES.map((i) => (
+									<details class="ds-accordion__item">
+										<summary>{i.rotulo}</summary>
+										<div class="ds-accordion__body">{i.descricao}</div>
+									</details>
+								))
+							}
+						</div>
+					</section>
+				</>
+			)
+		}
+	</div>
+</BaseLayout>

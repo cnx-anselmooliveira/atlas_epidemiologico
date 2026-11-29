@@ -19,7 +19,7 @@ beforeAll(async () => {
 	await new Promise<void>((ok) => mock.listen(Number(url.port), url.hostname, ok));
 	base = `http://${url.hostname}:${(mock.address() as AddressInfo).port}`;
 	container = await AstroContainer.create();
-	for (const nome of ['index', 'serie-historica', 'mapa', 'sobre', 'previsao', '404']) {
+	for (const nome of ['index', 'serie-historica', 'mapa', 'sobre', 'previsao', 'qualidade-dos-dados', '404']) {
 		paginas[nome] = (await import(`../src/pages/${nome}.astro`)).default;
 	}
 	paginas['modelo'] = (await import('../src/pages/previsao/modelos/[modelo].astro')).default;
@@ -39,17 +39,16 @@ async function abrir(pagina: string, caminho: string) {
 }
 
 describe('página inicial', () => {
-	it('um cartão por seção, disponíveis com link e destaque, em breve sem link', async () => {
+	it('um cartão por seção, disponíveis com link e destaque', async () => {
 		const { status, html } = await abrir('index', '/');
 		expect(status).toBe(200);
-		for (const id of ['serie-historica', 'mapa', 'sobre']) expect(html).toContain(`data-secao="${id}" data-status="disponivel"`);
-		expect(html).toContain('data-secao="qualidade-dos-dados" data-status="em-breve"');
-		expect(html).toContain('data-secao="previsao" data-status="disponivel"');
-		expect(html).not.toContain('href="/qualidade-dos-dados"');
+		for (const id of ['serie-historica', 'mapa', 'previsao', 'qualidade-dos-dados', 'sobre']) {
+			expect(html).toContain(`data-secao="${id}" data-status="disponivel"`);
+		}
+		expect(html).toContain('href="/qualidade-dos-dados"');
 		expect(html).toContain('Casos prováveis em 2026');
 		expect(html).toContain('Maior incidência em 2026');
-		// disponíveis antes das em breve
-		expect(html.indexOf('data-secao="sobre"')).toBeLessThan(html.indexOf('data-secao="qualidade-dos-dados"'));
+		expect(html).toContain('Data dos sintomas substituída em 2026');
 	});
 
 	it('backend fora: cartões continuam, sem destaques, com aviso (200)', async () => {
@@ -128,6 +127,52 @@ describe('mapa por UF', () => {
 	it('backend fora: 503', async () => {
 		await estadoMock({ falhar: true });
 		expect((await abrir('mapa', '/mapa')).status).toBe(503);
+	});
+});
+
+describe('qualidade dos dados', () => {
+	// fixtures: 2026 em andamento com muita notificação sem classificação; AC com UF de residência
+	// ausente (crítico); RJ com data dos sintomas substituída (grave)
+	it('ano padrão é o mais recente, em andamento, com indicadores, faixas por ano e UFs', async () => {
+		const { status, html } = await abrir('qualidade-dos-dados', '/qualidade-dos-dados');
+		expect(status).toBe(200);
+		expect(html).toMatch(/<option value="2026" selected>/);
+		expect(html).toContain('2026 ainda está em andamento');
+		expect(html).toContain('Notificações em 2026');
+		expect(html).toContain('Indicadores de 2026 — Brasil');
+		expect(html).toContain('Classificação final — 2026');
+		expect(html).toContain('Faixas por ano — Brasil');
+		// 5 indicadores × 3 anos, com o ano exibido marcado e link para cada ano
+		expect(html.match(/class="ds-alert-strip__cell"/g)).toHaveLength(15);
+		expect(html.match(/aria-current="true"/g)).toHaveLength(5);
+		expect(html).toContain('href="?ano=2024"');
+		expect(html).toContain('Por UF — 2026');
+		expect(html).toContain('Como ler as faixas');
+	});
+
+	it('?ano=2024: sem aviso de andamento; UFs da pior para a melhor', async () => {
+		const { html } = await abrir('qualidade-dos-dados', '/qualidade-dos-dados?ano=2024');
+		expect(html).not.toContain('ainda está em andamento');
+		const tabelaUf = html.slice(html.indexOf('id="por-uf"'), html.indexOf('id="por-ano"'));
+		const ordem = ['Acre', 'Rio de Janeiro', 'Minas Gerais'].map((uf) => tabelaUf.indexOf(`>${uf}<`));
+		expect(ordem.every((i) => i > 0)).toBe(true);
+		expect(ordem).toEqual([...ordem].sort((a, b) => a - b));
+		expect(tabelaUf).toContain('data-level="red"');
+		expect(tabelaUf).toContain('Estimativa');
+	});
+
+	it('?ano=abc volta ao mais recente e avisa', async () => {
+		const { status, html } = await abrir('qualidade-dos-dados', '/qualidade-dos-dados?ano=abc');
+		expect(status).toBe(200);
+		expect(html).toContain('Não há dados para “abc”');
+		expect(html).toContain('Indicadores de 2026 — Brasil');
+	});
+
+	it('backend fora: 503', async () => {
+		await estadoMock({ falhar: true });
+		const { status, html } = await abrir('qualidade-dos-dados', '/qualidade-dos-dados');
+		expect(status).toBe(503);
+		expect(html).toContain('Dados temporariamente indisponíveis');
 	});
 });
 

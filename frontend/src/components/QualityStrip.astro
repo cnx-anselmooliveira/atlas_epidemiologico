@@ -1,0 +1,82 @@
+---
+// Faixas de qualidade por ano (HTML puro, sem JavaScript): uma linha por indicador e uma célula
+// por ano, na cor da faixa (.ds-alert-strip). O ano escolhido fica marcado e cada célula leva ao
+// ano. Os valores exatos ficam na tabela por ano da página (alternativa textual).
+import { INDICADORES, NIVEIS, type QualidadeAno, rotuloNivel } from '../lib/qualidade';
+
+interface Props {
+	titulo: string;
+	subtitulo?: string;
+	anos: readonly QualidadeAno[];
+	anoAtual?: number;
+	/** Link de cada célula; o ano é acrescentado ao final. */
+	linkAno?: string;
+}
+const { titulo, subtitulo, anos, anoAtual, linkAno = '?ano=' } = Astro.props;
+const id = `faixas-${titulo.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+const primeiro = anos[0]?.ano;
+const ultimo = anos.at(-1)?.ano;
+const meio = anos[Math.floor(anos.length / 2)]?.ano;
+const pct = (n: number) => (Number.isFinite(n) ? `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : 'sem dado');
+---
+
+<section class="ds-card" aria-labelledby={id} data-componente="faixas-qualidade">
+	<div class="ds-card__header">
+		<div>
+			<h2 class="ds-card__title" id={id}>{titulo}</h2>
+			{subtitulo && <p class="ds-card__subtitle">{subtitulo}</p>}
+		</div>
+	</div>
+	<div class="ds-stack">
+		{
+			INDICADORES.map((ind) => (
+				<div class="ds-alert-strip" style={`--weeks:${anos.length}`}>
+					<span class="ds-label-sm ds-text-2">{ind.rotulo}</span>
+					<div class="ds-alert-strip__cells">
+						{anos.map((a) => {
+							const nivel = a.nivel[ind.id];
+							const texto = `${ind.curto}, ${a.ano}: ${pct(a.pct[ind.id])} (${rotuloNivel(nivel)})`;
+							return (
+								<a
+									class="ds-alert-strip__cell"
+									data-level={nivel}
+									href={`${linkAno}${a.ano}`}
+									title={texto}
+									aria-label={texto}
+									aria-current={a.ano === anoAtual ? 'true' : undefined}
+								/>
+							);
+						})}
+					</div>
+				</div>
+			))
+		}
+		{
+			primeiro !== undefined && (
+				<div class="ds-alert-strip__axis" aria-hidden="true">
+					<span>{primeiro}</span>
+					{anos.length > 2 && <span>{meio}</span>}
+					{ultimo !== primeiro && <span>{ultimo}</span>}
+				</div>
+			)
+		}
+		<ul class="ds-legend">
+			{(Object.keys(NIVEIS) as (keyof typeof NIVEIS)[]).map((n) => (
+				<li><span class="ds-alert-level" data-level={n}>{NIVEIS[n].rotulo}</span></li>
+			))}
+			<li><span class="ds-alert-level" data-level="insufficient_history">Sem dado</span></li>
+		</ul>
+	</div>
+</section>
+
+<style>
+	/* ano exibido na página: contorno no texto principal (vale nos dois temas) */
+	.ds-alert-strip__cell[aria-current='true'] {
+		outline: 2px solid var(--text-1);
+		outline-offset: 1px;
+	}
+	.ds-alert-strip__cell:focus-visible {
+		outline: 2px solid var(--text-link);
+		outline-offset: 2px;
+	}
+</style>

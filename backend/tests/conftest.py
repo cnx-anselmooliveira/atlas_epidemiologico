@@ -56,6 +56,14 @@ def _semana(uf, inicio, ano, semana, casos):
         "population": 1000,
         "incidence": casos / 1000 * 100000,
         "gold_generated_at": dt.datetime(2026, 11, 17, tzinfo=dt.UTC),
+        "discarded_cases": 1,
+        "inconclusive_cases": 0,
+        "investigation_cases": 0,
+        "other_cases": 0,
+        "date_fallback_cases": 0,
+        "place_fallback_cases": 0,
+        "population_year": ano,
+        "population_origin": "estimativa",
     }
 
 

@@ -24,10 +24,21 @@ export interface SemanaBrasil {
 	population: number;
 	incidence: number; // por 100 mil habitantes
 	gold_generated_at: string; // ISO 8601
+	// qualidade do dado (opcionais: um backend anterior à página de qualidade não as devolve)
+	discarded_cases?: number;
+	inconclusive_cases?: number;
+	investigation_cases?: number; // sem classificação final
+	other_cases?: number; // código de classificação fora do dicionário
+	date_fallback_cases?: number; // data de notificação no lugar do início dos sintomas
+	place_fallback_cases?: number; // UF de notificação no lugar da UF de residência
+	population_year?: number;
 }
+
+export type OrigemPopulacao = 'censo' | 'estimativa' | 'interpolado' | 'extrapolado';
 
 export interface SemanaUf extends SemanaBrasil {
 	uf: string;
+	population_origin?: OrigemPopulacao | null;
 }
 
 export function criarClienteGold(opcoes: OpcoesCliente) {

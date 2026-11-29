@@ -44,17 +44,62 @@ function casos(uf, ano, semana) {
 	return Math.round(escalaUf * escalaAno * (0.05 + pico));
 }
 
-function linha(base, casosProvaveis, populacao) {
+// Qualidade do dado: frações escolhidas para cair em faixas diferentes da página de qualidade
+// (2026 em andamento com muita notificação sem classificação final; AC com UF de residência
+// ausente e inconclusivas; RJ com data dos sintomas substituída; MG com código fora do dicionário).
+const SEM_CLASSIFICACAO = { 2024: 0.02, 2025: 0.04, 2026: 0.25 };
+const INCONCLUSIVAS = { SP: 0.02, MG: 0.03, RJ: 0.04, AC: 0.12 };
+const DATA_SUBSTITUIDA = { SP: 0.01, MG: 0.015, RJ: 0.06, AC: 0.03 };
+const UF_AUSENTE = { SP: 0.001, MG: 0.002, RJ: 0.004, AC: 0.025 };
+const CONTAGENS = [
+	'notified_cases',
+	'probable_cases',
+	'discarded_cases',
+	'confirmed_cases',
+	'alarm_cases',
+	'severe_cases',
+	'inconclusive_cases',
+	'investigation_cases',
+	'other_cases',
+	'deaths',
+	'date_fallback_cases',
+	'place_fallback_cases',
+];
+
+function linhaUf(base, casosProvaveis, populacao) {
+	const { uf, epi_year: ano } = base;
+	const notificadas = Math.round(casosProvaveis * 1.4);
 	return {
 		...base,
-		notified_cases: Math.round(casosProvaveis * 1.4),
+		notified_cases: notificadas,
 		probable_cases: casosProvaveis,
+		discarded_cases: notificadas - casosProvaveis,
 		confirmed_cases: Math.round(casosProvaveis * 0.6),
 		alarm_cases: Math.round(casosProvaveis * 0.01),
 		severe_cases: Math.round(casosProvaveis * 0.001),
+		inconclusive_cases: Math.round(casosProvaveis * INCONCLUSIVAS[uf]),
+		investigation_cases: Math.round(casosProvaveis * (SEM_CLASSIFICACAO[ano] ?? 0.05)),
+		other_cases: uf === 'MG' && ano === 2025 ? Math.round(notificadas * 0.008) : 0,
 		deaths: Math.round(casosProvaveis * 0.0005),
+		date_fallback_cases: Math.round(notificadas * DATA_SUBSTITUIDA[uf]),
+		place_fallback_cases: Math.round(notificadas * UF_AUSENTE[uf]),
 		population: populacao,
+		population_year: ano,
+		population_origin: ano >= 2026 ? 'extrapolado' : 'estimativa',
 		incidence: (casosProvaveis / populacao) * 100_000,
+		gold_generated_at: GERADO_EM,
+	};
+}
+
+/** Brasil = soma das UFs da mesma semana (como a gold nacional). */
+function linhaBrasil(base, linhasUf, populacao) {
+	const soma = Object.fromEntries(CONTAGENS.map((c) => [c, linhasUf.reduce((t, l) => t + l[c], 0)]));
+	return {
+		...base,
+		...soma,
+		population: populacao,
+		population_year: base.epi_year,
+		incidence: (soma.probable_cases / populacao) * 100_000,
 		gold_generated_at: GERADO_EM,
 	};
 }
@@ -64,13 +109,11 @@ export function gerarFixtures() {
 	const brasil = [];
 	const popBrasil = Object.values(UFS).reduce((a, b) => a + b, 0);
 	for (const s of semanas()) {
-		let total = 0;
-		for (const [sigla, pop] of Object.entries(UFS)) {
-			const c = casos(sigla, s.epi_year, s.epi_week);
-			total += c;
-			uf.push(linha({ uf: sigla, ...s }, c, pop));
-		}
-		brasil.push(linha({ ...s }, total, popBrasil));
+		const daSemana = Object.entries(UFS).map(([sigla, pop]) =>
+			linhaUf({ uf: sigla, ...s }, casos(sigla, s.epi_year, s.epi_week), pop),
+		);
+		uf.push(...daSemana);
+		brasil.push(linhaBrasil({ ...s }, daSemana, popBrasil));
 	}
 	return { uf, brasil };
 }

@@ -32,8 +32,10 @@ def consultar_json(
     cache: Cache,
     settings: Settings,
 ) -> str:
+    # as colunas entram na chave: mudar a whitelist não serve um corpo antigo do cache
     pedido = json.dumps(
-        {"f": {k: v for k, v in filtros.items() if v is not None}, "l": limit, "o": offset}, sort_keys=True
+        {"f": {k: v for k, v in filtros.items() if v is not None}, "l": limit, "o": offset, "c": t.columns},
+        sort_keys=True,
     )
     if cache.ativo:
         geracao = _geracao(t, repo, cache, settings)
