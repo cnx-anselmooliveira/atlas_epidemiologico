@@ -366,6 +366,7 @@ def test_forecast_orquestrador():
         "treinar_na_nuvem",
         "comparar",
         "algum_resultado",
+        "promover",
         "exportar",
     }
     assert set(dag.task_ids) == esperado, dag.task_ids
@@ -400,7 +401,10 @@ def test_forecast_orquestrador():
         exportar.trigger_dag_id == "process_forecast_export_atlas" and exportar.wait_for_completion is False
     )
     assert exportar.trigger_rule == "all_success" and exportar.retries == 0
-    assert exportar.upstream_task_ids == {"algum_resultado"}
+    # em hml, as versões da execução viram @hml antes da exportação (que publica o alias)
+    promover = dag.get_task("promover")
+    assert promover.upstream_task_ids == {"algum_resultado"} and promover.python == VENV_ML
+    assert exportar.upstream_task_ids == {"promover"}
 
 
 def test_forecast_argumentos_do_job_de_treino():

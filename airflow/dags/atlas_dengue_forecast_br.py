@@ -7,7 +7,7 @@ uma vez, compara os modelos e dispara a exportação para o BigQuery (process_fo
 onde o site lê.
 
     configuracao ─► lista_de_horizontes ─► iniciar_execucao ─► pedido_do_treino ─► treinar_na_nuvem
-        ─► comparar por horizonte (all_done) ─► algum_resultado ─► exportar
+        ─► comparar por horizonte (all_done) ─► algum_resultado ─► promover ─► exportar
 
 - iniciar_execucao: registra a versão dos notebooks (SHA do git-sync) e a da gold. As duas vão para o
   Job: ele baixa os notebooks desse commit do GitHub, e um notebook que começar depois de a gold mudar
@@ -21,6 +21,8 @@ onde o site lê.
   `ATLAS_NOTEBOOKS_GCS/<run_id>/h<horizonte>/<modelo>.ipynb`, com um `resumo.json` por horizonte.
 - comparar[h]: junta as runs do horizonte nesta execução (tag atlas.pipeline_run) e registra a run
   `compare`, listando os modelos que faltaram. É código desta DAG, não notebook.
+- promover: em hml, move o alias @hml para as versões desta execução (a exportação publica o alias);
+  em dev o @dev vem do registro e em prod a promoção é manual (atlas-ml promote --to prod).
 - algum_resultado / exportar: a exportação só é disparada se algum horizonte teve modelo comparado;
   sem nenhum, a execução termina com falha.
 - As DAGs atlas_forecast_<modelo> (treino na VPS, um modelo por vez) continuam disponíveis para
@@ -312,6 +314,48 @@ def comparar(horizon, pipeline_run, _depende_de=None):
     return run.info.run_id
 
 
+@task.external_python(python="/opt/atlas-ml/bin/python", expect_airflow=False, retries=1)
+def promover(pipeline_run, ambiente, _depende_de=None) -> dict:
+    """Em hml, move o alias @hml para as versões registradas por esta execução (as que a exportação
+    publica). Em dev o alias @dev já é posto no registro; em prod a promoção continua manual
+    (`atlas-ml promote --to prod`), depois de revisar hml. A regra de ordem do registry vale aqui
+    também: só versão treinada em hml vai para @hml. Corpo autocontido (roda no venv do atlas_ml)."""
+    import os
+
+    import mlflow
+    from mlflow import MlflowClient
+
+    from atlas_ml.registry import promote
+
+    if ambiente != "hml":
+        print(
+            f"ambiente {ambiente}: sem promoção automática (dev usa @dev no registro; prod é manual)",
+            flush=True,
+        )
+        return {"promovidas": 0}
+    mlflow.set_tracking_uri(os.environ["MLFLOW_TRACKING_URI"])
+    c = MlflowClient()
+    experimento = os.environ.get("ATLAS_FORECAST_EXPERIMENT", "dengue-forecast-br")
+    exp = c.get_experiment_by_name(f"atlas/{experimento}")
+    filtro = f"tags.`atlas.pipeline_run` = '{pipeline_run}' and attributes.status = 'FINISHED'"
+    promovidas, mantidas = [], []
+    for run in c.search_runs([exp.experiment_id], filtro, max_results=500):
+        if not run.data.tags.get("atlas.forecast_model"):
+            continue  # run compare: não registra modelo
+        for mv in c.search_model_versions(f"run_id = '{run.info.run_id}'"):
+            aliases = c.get_registered_model(mv.name).aliases or {}
+            antes = aliases.get("hml")
+            if str(antes) == str(mv.version):
+                mantidas.append(mv.name)
+                continue
+            promote(mv.name, mv.version, "hml", actor=f"orquestrador {pipeline_run}", client=c)
+            promovidas.append(f"{mv.name}: v{antes or '-'} → v{mv.version}")
+    for linha in promovidas:
+        print(f"@hml {linha}", flush=True)
+    print(f"{len(promovidas)} versão(ões) promovida(s) para @hml; {len(mantidas)} já estavam", flush=True)
+    return {"promovidas": len(promovidas)}
+
+
 @task(trigger_rule="all_done", retries=0)
 def algum_resultado(compares=None) -> list[str]:
     """Falha se nenhum horizonte teve modelo comparado: aí não há o que exportar."""
@@ -368,4 +412,6 @@ with DAG(
         wait_for_completion=False,
         retries=0,
     )
-    algum_resultado(compares) >> exportar
+    # em hml, as versões desta execução viram @hml antes da exportação (que publica o alias)
+    ok = algum_resultado(compares)
+    ok >> promover(pipeline_run, AMBIENTE) >> exportar
