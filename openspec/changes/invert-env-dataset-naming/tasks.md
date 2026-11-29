@@ -35,7 +35,8 @@
 
 ## 6. Integração em hml
 
-- [ ] 6.1 Promover pelo fluxo de PR (dev → hml) com a aprovação do usuário e, depois do redeploy no Portainer, verificar que a `etl_brasil` de hml registra `landing/hml/` e `*_hml`, que o backend de hml lê `gold_hml`/`forecast_hml` e que a última modificação de `*_dev` e dos limpos não mudou
+- [x] 6.1 Promover pelo fluxo de PR (dev → hml) com a aprovação do usuário e, depois do redeploy no Portainer, verificar que a `etl_brasil` de hml registra `landing/hml/` e `*_hml`, que o backend de hml lê `gold_hml`/`forecast_hml` e que a última modificação de `*_dev` e dos limpos não mudou
+  - 29/11/2026: PR #27 (merge `658f8d9`). A `etl_brasil` de hml teve sucesso, registrando `landing/hml/sinan/dengue/` e `bronze_hml`/`gold_hml`/`forecast_hml`. O backend (imagem nova, `ATLAS_ENV=hml`) lê `gold_hml`/`forecast_hml`, e o `/health` está ok. A última modificação de `*_dev` e dos limpos ficou igual. Cuidado de deploy: o primeiro redeploy, feito antes do CI terminar, subiu o backend antigo, que sem `BQ_DATASET_*` caía em `gold`/`forecast`. Por isso, só redeployar depois que as imagens forem publicadas.
 
 ## Workflow follow-up
 
