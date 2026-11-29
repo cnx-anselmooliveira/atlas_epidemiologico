@@ -85,3 +85,46 @@ def test_comparar_respeita_o_experimento_configurado(tracking_uri, monkeypatch):
     monkeypatch.setenv("ATLAS_FORECAST_EXPERIMENT", "sandbox")
     with pytest.raises(ValueError, match="Experimento atlas/sandbox não existe"):
         tarefa("comparar")(1, "exec1")
+
+
+def _registrar(run_id, nome):
+    import contextlib
+
+    from mlflow import MlflowClient
+
+    c = MlflowClient()
+    with contextlib.suppress(Exception):  # já existe
+        c.create_registered_model(nome)
+    return str(c.create_model_version(nome, f"runs:/{run_id}/model", run_id=run_id).version)
+
+
+@pytest.mark.parametrize("ambiente", ["hml", "prod"])
+def test_promover_move_o_alias_do_ambiente_para_as_versoes_da_execucao(tracking_uri, monkeypatch, ambiente):
+    from mlflow import MlflowClient
+
+    monkeypatch.setenv("ATLAS_ENV", ambiente)
+    r1 = run_de_modelo("catboost", 1, "exec1", 0.1)
+    r2 = run_de_modelo("svr", 1, "exec1", 0.2)
+    outra = run_de_modelo("svr", 1, "exec0", 0.3)
+    _registrar(outra, "atlas-br-svr-h1")
+    v1 = _registrar(r1, "atlas-br-catboost-h1")
+    v2 = _registrar(r2, "atlas-br-svr-h1")
+    out = tarefa("promover")("exec1", ambiente)
+    c = MlflowClient()
+    assert out == {"promovidas": 2}
+    assert str(c.get_registered_model("atlas-br-catboost-h1").aliases[ambiente]) == v1
+    assert str(c.get_registered_model("atlas-br-svr-h1").aliases[ambiente]) == v2
+    assert c.get_model_version("atlas-br-svr-h1", v2).tags[f"atlas.{ambiente}_at"]
+    # segunda execução da mesma tarefa: nada muda
+    assert tarefa("promover")("exec1", ambiente) == {"promovidas": 0}
+
+
+def test_promover_recusa_versao_treinada_em_outro_ambiente(tracking_uri, monkeypatch):
+    monkeypatch.setenv("ATLAS_ENV", "hml")
+    _registrar(run_de_modelo("catboost", 1, "exec1", 0.1), "atlas-br-catboost-h1")
+    with pytest.raises(ValueError, match="treinada em 'hml', não em 'prod'"):
+        tarefa("promover")("exec1", "prod")
+
+
+def test_promover_nao_faz_nada_em_dev(tracking_uri):
+    assert tarefa("promover")("exec1", "dev") == {"promovidas": 0}
