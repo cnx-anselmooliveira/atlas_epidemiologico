@@ -127,12 +127,12 @@ COLUNAS_PAINEL = [
 
 
 def tabela_gold(env):
-    # gold em dev; gold_hml e gold_prod nos outros ambientes (mesma regra do dbt e do Airflow)
+    # gold_dev em dev, gold_hml em hml e gold em prod (mesmo mapa do dbt, do Airflow e do atlas_ml)
+    sufixos = {"dev": "_dev", "hml": "_hml", "prod": ""}
     env = (env or "").strip().lower()
-    if env not in ("dev", "hml", "prod"):
+    if env not in sufixos:
         raise ValueError(f"Ambiente inválido: {env!r} (use dev, hml ou prod)")
-    dataset = "gold" if env == "dev" else f"gold_{env}"
-    return f"{PROJETO}.{dataset}.gold_dengue_casos_provaveis_uf_semanal"
+    return f"{PROJETO}.gold{sufixos[env]}.gold_dengue_casos_provaveis_uf_semanal"
 
 
 def consulta(tabela):

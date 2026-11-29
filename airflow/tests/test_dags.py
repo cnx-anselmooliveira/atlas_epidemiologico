@@ -223,6 +223,30 @@ def _ler_dag(arquivo: str, ambiente: str):
             os.environ["ATLAS_ENV"] = anterior
 
 
+def test_exportacao_dataset_pelo_ambiente():
+    import importlib.util
+
+    def dataset(amb, override=None):
+        anterior = {k: os.environ.get(k) for k in ("ATLAS_ENV", "ATLAS_FORECAST_DATASET")}
+        os.environ["ATLAS_ENV"] = amb
+        os.environ.pop("ATLAS_FORECAST_DATASET", None)
+        if override:
+            os.environ["ATLAS_FORECAST_DATASET"] = override
+        try:
+            caminho = os.path.join(DAGS_FOLDER, "process_forecast_export_atlas.py")
+            spec = importlib.util.spec_from_file_location(f"_exp_{amb}", caminho)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod.DATASET
+        finally:
+            for k, v in anterior.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    assert dataset("dev") == "forecast_dev" and dataset("hml") == "forecast_hml"
+    assert dataset("prod") == "forecast"
+    assert dataset("prod", "forecast_teste") == "forecast_teste"
+
+
 def test_etl_brasil_agenda_por_ambiente():
     # hml e prod em horários diferentes: dividem a VPS
     for ambiente, cron in (("hml", "0 2 * * *"), ("prod", "0 3 * * *")):

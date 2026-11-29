@@ -116,10 +116,10 @@ def test_gold_por_ambiente():
     assert (
         cases_table("dev")
         == CASES_TABLE
-        == "ppgcc-dengue-project.gold.gold_dengue_casos_provaveis_uf_semanal"
+        == "ppgcc-dengue-project.gold_dev.gold_dengue_casos_provaveis_uf_semanal"
     )
     assert cases_table("hml") == "ppgcc-dengue-project.gold_hml.gold_dengue_casos_provaveis_uf_semanal"
-    assert cases_table("prod") == "ppgcc-dengue-project.gold_prod.gold_dengue_casos_provaveis_uf_semanal"
+    assert cases_table("prod") == "ppgcc-dengue-project.gold.gold_dengue_casos_provaveis_uf_semanal"
     with pytest.raises(ValueError):
         cases_table("teste")
 

@@ -2,23 +2,23 @@
 
 ## 1. Regra nova no Airflow (ingestão, decisões e exportação)
 
-- [ ] 1.1 `atlas_ingest/ambiente.py`: sufixo pelo mapa `{"dev": "_dev", "hml": "_hml", "prod": ""}`, `prefixo_landing` com `landing/<amb>/sinan/dengue/` em dev e hml e `landing/sinan/dengue/` em prod, docstring atualizada; ajustar `test_etl_brasil.py` (dev → `bronze_dev`/`gold_dev`/`landing/dev/`, hml igual, prod → `bronze`/`gold`/`landing/sinan/dengue/`, sem `ATLAS_ENV` → dev, inválido → erro) e `test_sinan_ingest.py`; verificar com os testes do Airflow na imagem
-- [ ] 1.2 `process_forecast_export_atlas.py`: dataset = `ATLAS_FORECAST_DATASET` se definido, senão `ambiente.dataset("forecast")`; teste de DAG para dev (`forecast_dev`), prod (`forecast`) e override; atualizar docstrings de `sinan.py`, `dbt_brasil.py`, `etl_brasil.py` e `airflow/README.md`; verificar com `test_dags.py` e `ruff`
+- [x] 1.1 `atlas_ingest/ambiente.py`: sufixo pelo mapa `{"dev": "_dev", "hml": "_hml", "prod": ""}`, `prefixo_landing` com `landing/<amb>/sinan/dengue/` em dev e hml e `landing/sinan/dengue/` em prod, docstring atualizada; ajustar `test_etl_brasil.py` (dev → `bronze_dev`/`gold_dev`/`landing/dev/`, hml igual, prod → `bronze`/`gold`/`landing/sinan/dengue/`, sem `ATLAS_ENV` → dev, inválido → erro) e `test_sinan_ingest.py`; verificar com os testes do Airflow na imagem
+- [x] 1.2 `process_forecast_export_atlas.py`: dataset = `ATLAS_FORECAST_DATASET` se definido, senão `ambiente.dataset("forecast")`; teste de DAG para dev (`forecast_dev`), prod (`forecast`) e override; atualizar docstrings de `sinan.py`, `dbt_brasil.py`, `etl_brasil.py` e `airflow/README.md`; verificar com `test_dags.py` e `ruff`
 
 ## 2. dbt
 
-- [ ] 2.1 Macro `atlas_sufixo_ambiente` e `schema` da fonte `sinan_opendatasus` com o mapa novo (comentários atualizados) e `utfpr_dengue/README.md`; verificar com `dbt ls --output json` (ou `dbt compile`) em `ATLAS_ENV=dev` (schemas `*_dev`, fonte em `bronze_dev`), `hml` (`*_hml`) e `prod` (`bronze`/`silver`/`gold`, fonte em `bronze`), e erro com `ATLAS_ENV=teste`
+- [x] 2.1 Macro `atlas_sufixo_ambiente` e `schema` da fonte `sinan_opendatasus` com o mapa novo (comentários atualizados) e `utfpr_dengue/README.md`; verificar com `dbt ls --output json` (ou `dbt compile`) em `ATLAS_ENV=dev` (schemas `*_dev`, fonte em `bronze_dev`), `hml` (`*_hml`) e `prod` (`bronze`/`silver`/`gold`, fonte em `bronze`), e erro com `ATLAS_ENV=teste`
 
 ## 3. atlas_ml e notebooks
 
-- [ ] 3.1 `atlas_ml.forecast.dataset.cases_table` com o mapa novo (dev → `gold_dev`, prod → `gold`) e `CASES_TABLE` de compatibilidade apontando para dev; ajustar `ml/tests/forecast/test_dataset.py` e `ml/README.md`; verificar com `pytest` do `ml/`
-- [ ] 3.2 `tabela_gold` em `notebooks/_ferramentas/comum.py` com o mapa novo, `sincronizar_comum.py` nos seis notebooks e `test_dados_comum.py` ajustado; verificar com `sincronizar_comum.py --verificar`, `verificar_comum.py`, `verificar_sem_saidas.py` e `pytest ml/tests/notebooks`
+- [x] 3.1 `atlas_ml.forecast.dataset.cases_table` com o mapa novo (dev → `gold_dev`, prod → `gold`) e `CASES_TABLE` de compatibilidade apontando para dev; ajustar `ml/tests/forecast/test_dataset.py` e `ml/README.md`; verificar com `pytest` do `ml/`
+- [x] 3.2 `tabela_gold` em `notebooks/_ferramentas/comum.py` com o mapa novo, `sincronizar_comum.py` nos seis notebooks e `test_dados_comum.py` ajustado; verificar com `sincronizar_comum.py --verificar`, `verificar_comum.py`, `verificar_sem_saidas.py` e `pytest ml/tests/notebooks`
 
 ## 4. Backend e stack
 
-- [ ] 4.1 `backend/app/config.py`: campo `atlas_env` (padrão `dev`) e `bq_dataset_gold`/`bq_dataset_forecast` derivados pelo mapa quando não vierem das variáveis; testes do backend para dev, hml, prod e override; `backend/README.md`; verificar com `pytest` do `backend/`
-- [ ] 4.2 `docker-compose.yml`: passar `ATLAS_ENV` ao backend e remover `ATLAS_FORECAST_DATASET`, `BQ_DATASET_GOLD` e `BQ_DATASET_FORECAST` montados com `${ATLAS_ENV}`; `.env.example` e `deploy/README.md` com a regra nova (dev `_dev`, hml `_hml`, prod sem sufixo) e `platform/compose.dev.yml` com `ATLAS_ENV=dev` no backend; verificar com `check-stack.sh`, `check-secrets --all` e `docker compose -f platform/compose.dev.yml config`
-- [ ] 4.3 Conferir que não sobrou a regra antiga: `rg` por `== 'dev'`, `== "dev"`, `_prod` e `gold_${ATLAS_ENV}` nos arquivos da regra e na documentação; rodar a suíte completa (Airflow, `ml`, backend, `ruff`, `check-stack`); registrar a mudança no `CHANGELOG.md`
+- [x] 4.1 `backend/app/config.py`: campo `atlas_env` (padrão `dev`) e `bq_dataset_gold`/`bq_dataset_forecast` derivados pelo mapa quando não vierem das variáveis; testes do backend para dev, hml, prod e override; `backend/README.md`; verificar com `pytest` do `backend/`
+- [x] 4.2 `docker-compose.yml`: passar `ATLAS_ENV` ao backend e remover `ATLAS_FORECAST_DATASET`, `BQ_DATASET_GOLD` e `BQ_DATASET_FORECAST` montados com `${ATLAS_ENV}`; `.env.example` e `deploy/README.md` com a regra nova (dev `_dev`, hml `_hml`, prod sem sufixo) e `platform/compose.dev.yml` com `ATLAS_ENV=dev` no backend; verificar com `check-stack.sh`, `check-secrets --all` e `docker compose -f platform/compose.dev.yml config`
+- [x] 4.3 Conferir que não sobrou a regra antiga: `rg` por `== 'dev'`, `== "dev"`, `_prod` e `gold_${ATLAS_ENV}` nos arquivos da regra e na documentação; rodar a suíte completa (Airflow, `ml`, backend, `ruff`, `check-stack`); registrar a mudança no `CHANGELOG.md`
 
 ## 5. Migração de dev (com a aprovação do usuário em cada passo que escreve no GCP)
 

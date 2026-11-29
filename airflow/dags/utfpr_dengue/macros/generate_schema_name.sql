@@ -6,18 +6,20 @@
   letras/números/underscore. Aqui, quando o model define `+schema` (bronze/
   silver/gold), o dataset final é esse nome mais o sufixo do ambiente.
 
-  Ambiente (mudança add-env-data-isolation): ATLAS_ENV=dev mantém bronze,
-  silver e gold; hml e prod escrevem em <camada>_hml e <camada>_prod. Mesma
-  regra de airflow/dags/atlas_ingest/ambiente.py e de atlas_ml (cases_table).
-  A fonte sinan_opendatasus (models/sources.yaml) repete a regra em Jinja,
-  porque o YAML não enxerga macros do projeto.
+  Ambiente (mudança invert-env-dataset-naming): dev escreve em <camada>_dev,
+  hml em <camada>_hml e prod nos nomes limpos (bronze, silver, gold). Mesmo
+  mapa de airflow/dags/atlas_ingest/ambiente.py, de atlas_ml (cases_table) e
+  do backend. As fontes sinan_opendatasus e argentina_vigilancia
+  (models/sources.yaml) repetem o mapa em Jinja, porque o YAML não enxerga
+  macros do projeto.
 #}
 {% macro atlas_sufixo_ambiente() -%}
     {%- set amb = env_var('ATLAS_ENV', 'dev') | trim | lower -%}
-    {%- if amb not in ['dev', 'hml', 'prod'] -%}
+    {%- set sufixos = {'dev': '_dev', 'hml': '_hml', 'prod': ''} -%}
+    {%- if amb not in sufixos -%}
         {{ exceptions.raise_compiler_error("ATLAS_ENV inválido: '" ~ amb ~ "' (use dev, hml ou prod)") }}
     {%- endif -%}
-    {{- '' if amb == 'dev' else '_' ~ amb -}}
+    {{- sufixos[amb] -}}
 {%- endmacro %}
 
 {% macro generate_schema_name(custom_schema_name, node) -%}

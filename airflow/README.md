@@ -2,6 +2,11 @@
 
 Airflow 3.3.2 (Python 3.12) com LocalExecutor. Ele dispara os treinos do pacote `atlas_ml`, e depois também a ingestão e o dbt. O pacote fica num venv separado (`/opt/atlas-ml`) e é chamado pelo CLI `atlas-ml`, o mesmo comando usado na sua máquina e na imagem de treino.
 
+
+### Datasets e landing por ambiente
+
+`ATLAS_ENV` decide onde cada ambiente lê e escreve (`atlas_ingest/ambiente.py`, macro `generate_schema_name` do dbt, `atlas_ml` e backend com o mesmo mapa): `bronze_dev`/`silver_dev`/`gold_dev`/`forecast_dev` em dev, `*_hml` em hml e os nomes limpos `bronze`/`silver`/`gold`/`forecast` em prod. O landing segue a mesma regra: `landing/dev/...`, `landing/hml/...` e `landing/...` em prod. A exportação usa `ATLAS_FORECAST_DATASET` se definida.
+
 ## Regra principal: DAG só muda pelo repositório
 
 - As DAGs vivem em `airflow/dags/`. **Nunca edite uma DAG direto no servidor.**
@@ -74,7 +79,7 @@ dbt_brasil:            decidir_dbt ─► [seed] ─► [bronze] ─► [silver]
 
 - **Verificação:** compara o OpenDataSUS com o landing uma vez, sem esperar. Sem diferença, termina com sucesso, "sem dados novos": as cargas ficam `skipped`, o dbt e o treino se pulam e a próxima tentativa é a do dia seguinte.
 - **Sync do SINAN (espelho exato):**
-  - o sensor compara `ETag`/`Last-Modified` dos arquivos `DENGBR<aa>.csv.zip` com a metadata dos objetos em `gs://ppgcc-bucket/landing/sinan/dengue/`;
+  - o sensor compara `ETag`/`Last-Modified` dos arquivos `DENGBR<aa>.csv.zip` com a metadata dos objetos em `gs://ppgcc-bucket/landing/<dev|hml>/sinan/dengue/` (em prod, `landing/sinan/dengue/`);
   - arquivo novo ou alterado é baixado (zip original + CSV) e substitui o anterior; arquivo que sumiu da origem é apagado do landing e o ano sai da bronze.
 - **Tabela bronze:** `bronze.sinan_dengue_opendatasus`, uma partição por ano, substituída inteira, com as colunas de origem como texto e as de linhagem (`ano_arquivo`, `arquivo_etag`, `arquivo_uri`, `carregado_em`).
   - Depois de validar as contagens e as colunas obrigatórias, o ano é marcado com `bronze_etag` na metadata do zip.
@@ -102,7 +107,7 @@ detectar_diferencas ─► baixar[arquivo] / apagar[arquivo] ─► planejar_car
 - **Fonte:** dataset "Vigilancia de las enfermedades por virus del Dengue y Zika" do Ministério da Saúde da Argentina, em [datos.salud.gob.ar](https://datos.salud.gob.ar/dataset/vigilancia-de-dengue-y-zika), licença CC BY 4.0. Casos por departamento e província de residência, semana epidemiológica, evento e faixa etária, a partir de 2018. A lista de arquivos vem da API do CKAN (`package_show`), e a versão de cada arquivo é a sua data de publicação (`last_modified`).
 - **Formatos:** CSV (latin1 ou UTF-8 com BOM) e XLSX (2019 a 2021). O `.xls` de 2018 é ignorado, porque o mesmo período existe em CSV. Os dois esquemas da fonte (até 2022: `provincia_id`, `semanas_epidemiologicas`, `año`; desde 2023: `id_prov_indec_residencia`, `sepi_min`, `anio_min`) são normalizados na carga para um esquema único. Artefatos de planilha ("#¡VALOR!", "(en blanco)") viram nulo, e linhas sem ano, semana ou casos são descartadas e contadas no log.
 - **Arquivo vigente por ano:** a fonte publica arquivos que se sobrepõem (2024 tem três versões; 2025, duas). Para cada ano vale só o arquivo publicado por último que o cobre, e a partição do ano é substituída inteira por ele; os outros não são somados. A tarefa `planejar_carga` mostra, ano a ano, o vigente e os descartados.
-- **Landing:** `gs://<bucket>/landing/<ambiente>/argentina/dengue/`, com `originais/<recurso>.<ext>` (o arquivo como publicado, com o estado na metadata: data de publicação, anos, totais e `bronze_<ano>`) e `normalizado/<recurso>/<ano>.csv`.
+- **Landing:** `gs://<bucket>/landing/<dev|hml>/argentina/dengue/` (em prod, `landing/argentina/dengue/`), com `originais/<recurso>.<ext>` (o arquivo como publicado, com o estado na metadata: data de publicação, anos, totais e `bronze_<ano>`) e `normalizado/<recurso>/<ano>.csv`.
 - **Bronze:** `bronze[_<amb>].bronze_dengue_argentina_arquivos`, uma partição por ano epidemiológico, tipada, com a linhagem (`recurso_id`, `recurso_versao`, `arquivo_uri`, `carregado_em`). Depois de carregar, linhas e soma de casos da partição são conferidas contra o arquivo; só então o ano é marcado (`bronze_<ano>`). Com falha, o ano volta na execução seguinte e os outros anos seguem.
 - **Forçar a recarga de um ano:** apague a chave `bronze_<ano>` da metadata do original vigente (recarrega só a bronze) ou o próprio original em `originais/` (baixa de novo).
 - **Dependência:** a imagem do Airflow traz o `openpyxl` para ler os XLSX.

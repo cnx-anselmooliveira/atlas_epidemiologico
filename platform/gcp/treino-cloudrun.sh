@@ -38,11 +38,12 @@ PROJETO="${GCP_PROJECT:-ppgcc-dengue-project}"
 REGIAO="${CLOUD_RUN_REGION:-us-central1}"
 BUCKET="${ATLAS_BUCKET:-ppgcc-bucket}"
 AIRFLOW_SA="${AIRFLOW_SA:-anselmo-oliveira@${PROJETO}.iam.gserviceaccount.com}"
-MLFLOW_HOST="${MLFLOW_HOST:-mlflow-atlas-${AMBIENTE}.contovisual.com.br}"
+if [ "$AMBIENTE" = prod ]; then MLFLOW_PADRAO="mlflow-atlas.contovisual.com.br"; else MLFLOW_PADRAO="mlflow-atlas-${AMBIENTE}.contovisual.com.br"; fi
+MLFLOW_HOST="${MLFLOW_HOST:-$MLFLOW_PADRAO}"
 SA_NOME="atlas-treino-${AMBIENTE}"
 SA="${SA_NOME}@${PROJETO}.iam.gserviceaccount.com"
 JOB="atlas-treino-${AMBIENTE}-tudo"
-# gold do ambiente: gold_hml em hml; em prod, o dataset limpo
+# gold do ambiente: gold_hml em hml e gold em prod (mesmo mapa de atlas_ingest/ambiente.py e da macro do dbt)
 if [ "$AMBIENTE" = prod ]; then GOLD="gold"; else GOLD="gold_${AMBIENTE}"; fi
 SECRET_USUARIO="atlas-${AMBIENTE}-mlflow-treino-usuario"
 SECRET_SENHA="atlas-${AMBIENTE}-mlflow-treino-senha"

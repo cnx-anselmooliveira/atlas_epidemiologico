@@ -309,7 +309,9 @@ def gold_version(env: str, source: str = "", client: Any = None) -> str:
     env = (env or "").strip().lower()
     if env not in ("dev", "hml", "prod"):
         raise ValueError(f"Ambiente inválido: {env!r} (use dev, hml ou prod)")
-    table = source or f"{GOLD_PROJECT}.{'gold' if env == 'dev' else f'gold_{env}'}.{GOLD_TABLE}"
+    from atlas_ml.forecast.dataset import cases_table
+
+    table = source or cases_table(env)
     if client is None:
         from google.cloud import bigquery
 
