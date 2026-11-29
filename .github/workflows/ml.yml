@@ -63,11 +63,12 @@ jobs:
     secrets: inherit
 
   deploy-train:
-    # Aponta os Cloud Run Jobs do ambiente (atlas-treino-<amb>-leve e -pesado) para a imagem recém-publicada, fixada
-    # pelo digest (via o repositório remoto "dockerhub" do Artifact Registry). Autenticação por Workload Identity
+    # Aponta o Cloud Run Job de treino do ambiente (atlas-treino-<amb>-tudo, disparado pela atlas_dengue_forecast_br)
+    # para a imagem recém-publicada, fixada pelo digest (via o repositório remoto "dockerhub" do Artifact Registry).
+    # Autenticação por Workload Identity
     # Federation: nenhuma chave do GCP no GitHub. Variáveis do Environment: GCP_WIF_PROVIDER, GCP_DEPLOY_SA,
     # CLOUD_RUN_REGION e (opcional) GCP_PROJECT. Sem elas, avisa e não falha (a imagem já foi publicada).
-    name: Implantar ml-train (Cloud Run Jobs)
+    name: Implantar ml-train (Cloud Run Job)
     needs: image-train
     if: needs.image-train.outputs.tag != 'dev'
     runs-on: ubuntu-latest
@@ -91,7 +92,7 @@ jobs:
           [ -n "${GCP_DEPLOY_SA}" ] || faltam+=(GCP_DEPLOY_SA)
           [ -n "${CLOUD_RUN_REGION}" ] || faltam+=(CLOUD_RUN_REGION)
           if [ "${#faltam[@]}" -gt 0 ]; then
-            echo "::warning::Jobs do Cloud Run não atualizados: o Environment ${AMBIENTE} não tem ${faltam[*]} (deploy/README.md, treino no Cloud Run). A imagem ml-train foi publicada."
+            echo "::warning::Job do Cloud Run não atualizado: o Environment ${AMBIENTE} não tem ${faltam[*]} (deploy/README.md, treino no Cloud Run). A imagem ml-train foi publicada."
             echo "ok=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -109,12 +110,10 @@ jobs:
       - name: Instalar o gcloud
         if: steps.config.outputs.ok == 'true'
         uses: google-github-actions/setup-gcloud@v2
-      - name: Atualizar a imagem dos Jobs
+      - name: Atualizar a imagem do Job
         if: steps.config.outputs.ok == 'true'
         run: |
           imagem="${CLOUD_RUN_REGION}-docker.pkg.dev/${GCP_PROJECT}/dockerhub/anselmomendes/atlas-epidemiologia-ml-train@${DIGEST}"
-          for classe in leve pesado; do
-            job="atlas-treino-${AMBIENTE}-${classe}"
-            gcloud run jobs update "$job" --image="$imagem" --region="$CLOUD_RUN_REGION" --project="$GCP_PROJECT" --quiet
-            echo "${job} -> ${imagem}"
-          done
+          job="atlas-treino-${AMBIENTE}-tudo"
+          gcloud run jobs update "$job" --image="$imagem" --region="$CLOUD_RUN_REGION" --project="$GCP_PROJECT" --quiet
+          echo "${job} -> ${imagem}"

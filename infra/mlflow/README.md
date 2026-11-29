@@ -45,6 +45,22 @@ c.create_user(username=\"airflow-prod\", password=\"<senha-prod>\")
   ```
 - **Credenciais nas stacks:** guarde-as como `MLFLOW_TRACKING_USERNAME` / `MLFLOW_TRACKING_PASSWORD` nas variáveis de cada stack do Airflow no Portainer.
 
+## Acesso pela internet
+
+O Traefik dá ao MLflow uma lista de origens própria (`MLFLOW_ALLOWED_CIDRS`), separada da do Airflow (`ADMIN_ALLOWED_CIDRS`). Vazia, aceita qualquer origem: o treino no Cloud Run sai por IPs variáveis. Quem protege é o login: sem credenciais, a API responde 401. Para fechar, preencha `MLFLOW_ALLOWED_CIDRS` com as faixas permitidas e faça o redeploy (o Airflow não muda).
+
+## Usuário do treino na nuvem
+
+O Cloud Run Job de cada ambiente grava com o usuário `treino-cloudrun-<ambiente>`, nunca com o admin. `usuario_treino.py` cria o usuário e dá `EDIT` no experimento `atlas/dengue-forecast-br` e nos modelos `atlas-br-*` do ambiente (em hml, os de sufixo `_hml`; em prod, os sem sufixo). Ele roda de qualquer máquina com acesso ao MLflow, como admin, e pode rodar de novo sem efeito colateral (só regrava a senha):
+
+```sh
+MLFLOW_TRACKING_URI=https://<MLFLOW_HOST> MLFLOW_ADMIN_USERNAME=... MLFLOW_ADMIN_PASSWORD=... \
+TREINO_SENHA="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')" \
+python infra/mlflow/usuario_treino.py hml
+```
+
+A senha não é impressa. Grave a mesma no Secret Manager (`atlas-<ambiente>-mlflow-treino-senha`, e o nome do usuário em `-usuario`); o passo a passo está no guia do GCP em `deploy/README.md`. Um modelo que o próprio usuário registrar fica com ele como dono.
+
 ## Build e teste local
 
 ```sh

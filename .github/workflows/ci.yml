@@ -89,7 +89,7 @@ jobs:
       - name: notebooks versionados sem saídas (o repositório é público)
         run: python3 ml/notebooks/_ferramentas/verificar_sem_saidas.py
       - name: shellcheck
-        run: shellcheck infra/mlflow/entrypoint.sh airflow/config/init.sh airflow/config/aguardar-clone.sh platform/postgres/init-databases.sh platform/ci/e2e.sh platform/ci/check-secrets.sh platform/ci/test-check-stack-jupyter.sh platform/ci/escopo.sh platform/ci/test-escopo.sh platform/ci/testar-dags.sh .githooks/pre-commit
+        run: shellcheck infra/mlflow/entrypoint.sh airflow/config/init.sh airflow/config/aguardar-clone.sh platform/postgres/init-databases.sh platform/ci/e2e.sh platform/ci/check-secrets.sh platform/ci/test-check-stack-jupyter.sh platform/ci/escopo.sh platform/ci/test-escopo.sh platform/ci/testar-dags.sh platform/gcp/treino-cloudrun.sh platform/gcp/ci-wif.sh .githooks/pre-commit
       - name: casos da via rápida (escopo.sh)
         run: bash platform/ci/test-escopo.sh
       - name: actionlint
