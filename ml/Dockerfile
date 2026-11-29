@@ -57,8 +57,24 @@ USER atlas
 WORKDIR /home/atlas/work
 EXPOSE 8888
 ENTRYPOINT []
-# semeia o volume de trabalho (só se vazio) e sobe o servidor; a configuração vem de /etc/jupyter
+# repõe no volume de trabalho os notebooks que faltam (virgens) e sobe o servidor; a configuração vem de /etc/jupyter
 CMD ["bash", "-c", "python /opt/atlas/semear_notebooks.py && exec jupyter lab --ip=0.0.0.0 --port=8888 --no-browser"]
+
+# Treino de um modelo num horizonte fora do Airflow (Cloud Run Job, add-cloud-run-training): atlas-epidemiologia-ml-train.
+# Build com --build-arg ATLAS_ML_EXTRAS=models (CatBoost, PyTorch CPU, PyMC, Chronos, papermill). Os notebooks vêm do
+# commit pedido (--notebook-sha, baixados do GitHub); a cópia abaixo vale só para a versão "local".
+#   docker run --rm -e MLFLOW_TRACKING_URI=... atlas-epidemiologia-ml-train:local treinar-modelo --modelo svr ...
+FROM base AS train
+COPY notebooks /opt/atlas/notebooks
+# o kernel do papermill e as bibliotecas gravam em HOME e /tmp (graváveis no Cloud Run)
+ENV MPLCONFIGDIR=/tmp/matplotlib \
+    NUMBA_CACHE_DIR=/tmp/numba \
+    IPYTHONDIR=/tmp/ipython \
+    ATLAS_PIPELINE_DIR=/tmp/atlas
+USER atlas
+WORKDIR /home/atlas
+ENTRYPOINT ["atlas-ml"]
+CMD ["treinar-modelo", "--help"]
 
 # Imagem publicada (último estágio = alvo padrão do build)
 FROM base AS runtime

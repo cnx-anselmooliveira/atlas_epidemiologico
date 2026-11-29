@@ -2,15 +2,15 @@
 
 Sem agendamento: disparada pela etl_brasil (todo dia às 03h00) ou à mão.
 
-    detectar_diferencas (sensor)
+    detectar_diferencas
        ├─► baixar[arquivo] ─┐
        └─► apagar[arquivo] ─┴─► carga_ano[ano]: carregar_bronze ─► validar ─► marcar_carregado ─┐
                             └─► remover_da_bronze[ano] ──────────────────────────────────────────┴─► resumo
 
 - detectar_diferencas: HEAD dos arquivos anuais DENGBR<aa>.csv.zip no OpenDataSUS × metadata dos
-  objetos no landing (gs://<bucket>/landing/sinan/dengue/). Com `janela_horas` > 0 espera (modo
-  reschedule) até aparecer diferença ou a janela acabar; com 0 (padrão, disparo à mão) verifica uma vez.
-  Sem diferença, o plano sai vazio e a DAG termina com sucesso, "sem dados novos".
+  objetos no landing (gs://<bucket>/landing/sinan/dengue/), uma vez só, sem esperar. Sem diferença, o
+  plano sai vazio, as tarefas de carga ficam "skipped" e a DAG termina com sucesso, "sem dados novos";
+  a próxima verificação é a do dia seguinte (etl_brasil, 03h00).
 - O landing é espelho exato da origem: arquivo alterado é substituído, arquivo que sumiu é apagado
   (e sai da bronze). A bronze (bronze.sinan_dengue_opendatasus) tem uma partição por ano, substituída
   inteira; só depois da validação o ano é marcado (bronze_etag) e sai do plano dos próximos dias.
@@ -31,9 +31,9 @@ from __future__ import annotations
 
 import logging
 import tempfile
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
-from airflow.sdk import DAG, Param, PokeReturnValue, get_current_context, task, task_group
+from airflow.sdk import DAG, get_current_context, task, task_group
 
 # Mensagens das tarefas; as de atlas_ingest.sinan saem pelo logger daquele módulo. As duas
 # aparecem juntas no log da tarefa.
@@ -46,51 +46,29 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------------------
 # 1) O que mudou na origem?
 # ---------------------------------------------------------------------------------------
-@task.sensor(
-    task_id="detectar_diferencas",
-    # reschedule: entre uma verificação e outra o worker fica livre (a espera pode durar horas)
-    mode="reschedule",
-    poke_interval=timedelta(minutes=30),
-    # teto de segurança; quem manda é a janela_horas (a etl_brasil pede 3 h)
-    timeout=timedelta(hours=8),
-    retries=2,
-    retry_delay=timedelta(minutes=5),
-)
-def detectar_diferencas() -> PokeReturnValue:
-    """Monta o plano do dia comparando a origem com o landing. Devolve o plano por XCom."""
+@task(task_id="detectar_diferencas", retries=2, retry_delay=timedelta(minutes=5))
+def detectar_diferencas() -> dict:
+    """Monta o plano do dia comparando a origem com o landing, uma vez. Devolve o plano por XCom.
+
+    Sem diferença, o plano vem vazio: as tarefas seguintes ficam "skipped" e a próxima verificação
+    é a do dia seguinte (não há espera por dados novos)."""
     from atlas_ingest import ambiente, gcp
-    from atlas_ingest.etl_brasil import dentro_da_janela
     from atlas_ingest.sinan import listar_landing, listar_origem, planejar_sync, tabela_plano
 
     log.info(ambiente.descrever())
-    ctx = get_current_context()
     origem = listar_origem(gcp.http())  # só HEAD: nada é baixado aqui
     landing = listar_landing(gcp.bucket())
     plano = planejar_sync(origem, landing)
-
-    if not plano.vazio():
-        # Achou trabalho: registra a decisão arquivo a arquivo e libera as próximas tarefas.
-        log.info("diferenças encontradas\n%s", tabela_plano(origem, landing, plano))
-        return PokeReturnValue(is_done=True, xcom_value=plano.as_dict())
-
-    # Nada mudou. Dentro da janela, tenta de novo daqui a poke_interval (a origem costuma
-    # publicar de madrugada); fora dela, termina com o plano vazio ("sem dados novos").
-    janela = float(ctx["params"].get("janela_horas") or 0)
-    inicio = ctx["dag_run"].start_date or datetime.now(UTC)
-    if dentro_da_janela(inicio, datetime.now(UTC), janela):
-        fim = inicio + timedelta(hours=janela)
+    if plano.vazio():
         log.info(
-            "nenhuma diferença ainda (%d arquivos em dia); nova verificação em 30 min, janela até %s UTC",
+            "sem dados novos: o OpenDataSUS e o landing estão iguais (%d arquivos em dia); "
+            "nada a carregar hoje, nova verificação amanhã\n%s",
             len(landing),
-            fim.strftime("%H:%M"),
+            tabela_plano(origem, landing, plano),
         )
-        return PokeReturnValue(is_done=False)
-    log.info(
-        "sem diferença entre o OpenDataSUS e o landing (janela de %s h)\n%s",
-        janela,
-        tabela_plano(origem, landing, plano),
-    )
-    return PokeReturnValue(is_done=True, xcom_value=plano.as_dict())
+    else:
+        log.info("diferenças encontradas\n%s", tabela_plano(origem, landing, plano))
+    return plano.as_dict()
 
 
 @task
@@ -273,15 +251,6 @@ with DAG(
     catchup=False,
     max_active_runs=1,  # duas execuções nunca disputam o mesmo landing
     tags=["atlas", "etl", "sinan", "brasil"],
-    params={
-        "janela_horas": Param(
-            0,
-            type="number",
-            minimum=0,
-            maximum=8,
-            description="Opcional. Horas esperando dados novos no OpenDataSUS (0 = verifica uma vez).",
-        ),
-    },
     default_args={"owner": "atlas", "retries": 0},
 ) as dag:
     plano = detectar_diferencas()

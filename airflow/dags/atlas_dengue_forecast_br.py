@@ -1,34 +1,36 @@
-"""Previsão de dengue por UF (Brasil): orquestra o processo completo dos seis modelos em 4 horizontes.
+"""Previsão de dengue por UF (Brasil): treina os seis modelos em 4 horizontes no Cloud Run, compara e exporta.
 
-Sem agendamento: disparada pela etl_brasil (só quando a gold muda) ou à mão. Cada modelo treina na
-própria DAG (atlas_forecast_<modelo>, montadas por atlas_ingest/forecast_modelo.py); esta DAG fixa as
-versões, dispara cada uma individualmente, compara os modelos e dispara a exportação para o BigQuery
-(process_forecast_export_atlas), de onde o site lê.
+Sem agendamento: disparada pela etl_brasil (só quando a gold muda) ou à mão. Os treinos rodam fora da
+VPS, num Cloud Run Job (`ATLAS_TREINO_JOB`, padrão atlas-treino-<ambiente>-tudo) que executa os
+notebooks dos modelos com papermill (`atlas-ml treinar-todos`). Esta DAG fixa as versões, dispara o Job
+uma vez, compara os modelos e dispara a exportação para o BigQuery (process_forecast_export_atlas), de
+onde o site lê.
 
-    configuracao ─► lista_de_horizontes ─► iniciar_execucao ─► conf_dos_modelos ─►
-        modelo_baseline_bayes ─┐
-        modelo_chronos ────────┤
-        modelo_catboost ───────┼─► modelo_ensemble (all_done) ─► comparar por horizonte (all_done)
-        modelo_svr ────────────┤                                 ─► algum_resultado ─► exportar
-        modelo_lstm ───────────┘
+    configuracao ─► lista_de_horizontes ─► iniciar_execucao ─► pedido_do_treino ─► treinar_na_nuvem
+        ─► comparar por horizonte (all_done) ─► algum_resultado ─► exportar
 
-- iniciar_execucao: registra a versão dos notebooks e a da gold e confere que os seis notebooks
-  existem. As duas versões vão na conf de cada DAG de modelo: um notebook que começar depois de a gold
-  (ou o notebook) mudar falha em vez de misturar versões.
-- modelo_<modelo>: TriggerDagRunOperator adiável (a espera fica no triggerer, sem vaga de worker),
-  run_id `<run_id desta execução>__<modelo>`, conf com pipeline_run = run_id desta execução. Uma DAG de
-  modelo que falha não interrompe as outras; o ensemble roda depois das cinco bases, com sucesso ou
-  falha, e busca no MLflow as runs de CatBoost, SVR e LSTM deste pipeline_run.
+- iniciar_execucao: registra a versão dos notebooks (SHA do git-sync) e a da gold. As duas vão para o
+  Job: ele baixa os notebooks desse commit do GitHub, e um notebook que começar depois de a gold mudar
+  falha em vez de misturar versões.
+- treinar_na_nuvem: CloudRunExecuteJobOperator adiável (a espera fica no triggerer, sem vaga de
+  worker). Uma tarefa do Job por horizonte, em paralelo; em cada uma, os seis modelos em sequência, com
+  o ensemble por último usando as runs de CatBoost, SVR e LSTM desta execução. Todas as runs levam a
+  tag atlas.pipeline_run = run_id desta execução. A falha de um modelo não para os outros, mas faz a
+  tarefa terminar com falha (a comparação roda mesmo assim, com o que concluiu).
+- Notebooks executados: no MLflow (artefato `notebook/` de cada run) e no bucket, em
+  `ATLAS_NOTEBOOKS_GCS/<run_id>/h<horizonte>/<modelo>.ipynb`, com um `resumo.json` por horizonte.
 - comparar[h]: junta as runs do horizonte nesta execução (tag atlas.pipeline_run) e registra a run
   `compare`, listando os modelos que faltaram. É código desta DAG, não notebook.
 - algum_resultado / exportar: a exportação só é disparada se algum horizonte teve modelo comparado;
   sem nenhum, a execução termina com falha.
-- Recursos: os treinos usam o pool `atlas_treino` dentro das DAGs de modelo; aqui só há espera.
+- As DAGs atlas_forecast_<modelo> (treino na VPS, um modelo por vez) continuam disponíveis para
+  disparo manual, mas esta DAG não as usa mais.
 
 Onde ler o que aconteceu (logs de cada tarefa na UI do Airflow):
 - configuracao / lista_de_horizontes: os parâmetros efetivos do disparo (janela, semente, fonte, horizontes);
 - iniciar_execucao: ambiente, versão do notebook (SHA do git-sync), versão da gold, MLflow e os notebooks;
-- modelo_<modelo>: o run_id disparado (o link leva à DAG do modelo, com o log de cada treino);
+- pedido_do_treino: o Job, os argumentos e onde ficam os notebooks executados;
+- treinar_na_nuvem: os links da execução e dos logs no Cloud Run (o log de cada modelo fica lá);
 - comparar[h]: ranking dos modelos do horizonte por NRMSE, o melhor e os que faltaram.
 
 As tarefas external_python rodam o corpo da função em outro Python (o venv do atlas_ml), então
@@ -38,15 +40,25 @@ o log delas é por print(flush=True), que o Airflow captura do subprocesso; nas 
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime, timedelta
 
+from airflow.providers.google.cloud.operators.cloud_run import CloudRunExecuteJobOperator
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.sdk import DAG, get_current_context, task
-from atlas_ingest.forecast_modelo import BASES, dag_id_do_modelo, params_comuns, validar_horizontes
+from atlas_ingest.forecast_modelo import MODELOS, params_comuns, validar_horizontes
 
 log = logging.getLogger(__name__)
 
-TEMPO_MAX_MODELO = timedelta(hours=8)  # mesmo teto da execução de uma DAG de modelo
+AMBIENTE = os.environ.get("ATLAS_ENV", "dev")
+GCP_PROJETO = os.environ.get("GCP_PROJECT", "ppgcc-dengue-project")
+# região dos Jobs: a mesma dos dados (datasets do BigQuery em US)
+CLOUD_RUN_REGIAO = os.environ.get("CLOUD_RUN_REGION") or "us-central1"
+TREINO_JOB = os.environ.get("ATLAS_TREINO_JOB") or f"atlas-treino-{AMBIENTE}-tudo"
+NOTEBOOKS_GCS = os.environ.get("ATLAS_NOTEBOOKS_GCS") or f"gs://ppgcc-bucket/forecast/notebooks/{AMBIENTE}"
+# por tarefa do Job (um horizonte): os seis modelos em sequência levaram ~70 min em 4 vCPU (28/11/2026)
+TEMPO_MAX_TAREFA = timedelta(hours=4)
+TEMPO_MAX_TREINO = TEMPO_MAX_TAREFA + timedelta(minutes=30)  # espera do Airflow: o teto do Job e a fila
 
 
 # ---------------------------------------------------------------------------------------
@@ -76,11 +88,11 @@ def lista_de_horizontes() -> list[int]:
     """Horizontes desta execução (parâmetro `horizons`), de 1 a 4 semanas, sem repetição."""
     horizontes = validar_horizontes(get_current_context()["params"]["horizons"])
     log.info(
-        "horizontes: %s semana(s) à frente | %d DAG(s) de modelo × %d horizonte(s) = %d treinos",
+        "horizontes: %s semana(s) à frente | %d modelos × %d horizonte(s) = %d treinos no Cloud Run",
         horizontes,
-        len(BASES) + 1,
+        len(MODELOS),
         len(horizontes),
-        len(horizontes) * (len(BASES) + 1),
+        len(horizontes) * len(MODELOS),
     )
     return horizontes
 
@@ -92,7 +104,7 @@ def lista_de_horizontes() -> list[int]:
 
 @task.external_python(python="/opt/atlas-ml/bin/python", expect_airflow=False, multiple_outputs=True)
 def iniciar_execucao(pipeline_run, fonte="") -> dict:
-    """Versões de partida desta execução: dos notebooks e da gold (passadas a cada DAG de modelo)."""
+    """Versões de partida desta execução: dos notebooks e da gold (passadas ao Job de treino)."""
     import os
 
     from atlas_ml.forecast.notebook import MODEL_NOTEBOOKS, gold_version, notebook_sha, notebooks_dir
@@ -131,39 +143,53 @@ def iniciar_execucao(pipeline_run, fonte="") -> dict:
     return {"notebook_sha": sha, "data_version": versao_gold}
 
 
+def argumentos_do_treino(
+    pipeline_run: str, horizontes: list[int], cfg: dict, inicio: dict, saida_gcs: str
+) -> list[str]:
+    """Argumentos do `atlas-ml treinar-todos` no Job: a mesma execução, parâmetros e versões."""
+    args = [
+        "treinar-todos",
+        "--pipeline-run",
+        pipeline_run,
+        "--horizontes",
+        ",".join(str(int(h)) for h in horizontes),
+        "--janela",
+        str(int(cfg["window"])),
+        "--semente",
+        str(int(cfg["seed"])),
+        "--data-version",
+        inicio["data_version"],
+        "--notebook-sha",
+        inicio["notebook_sha"],
+        "--saida-gcs",
+        saida_gcs,
+    ]
+    if cfg.get("fonte"):
+        args += ["--fonte", cfg["fonte"]]
+    return args
+
+
 @task
-def conf_dos_modelos(cfg: dict, horizontes: list[int], inicio: dict) -> dict:
-    """A conf que cada DAG de modelo recebe: a mesma execução, os mesmos parâmetros e versões."""
-    conf = {
-        "pipeline_run": get_current_context()["dag_run"].run_id,
-        "horizons": list(horizontes),
-        "window": int(cfg["window"]),
-        "seed": int(cfg["seed"]),
-        "fonte": cfg["fonte"] or "",
-        "data_version": inicio["data_version"],
-        "notebook_sha": inicio["notebook_sha"],
+def pedido_do_treino(cfg: dict, horizontes: list[int], inicio: dict) -> dict:
+    """O que o Cloud Run Job recebe: os argumentos e uma tarefa (em paralelo) por horizonte."""
+    run_id = get_current_context()["dag_run"].run_id
+    args = argumentos_do_treino(run_id, horizontes, cfg, inicio, NOTEBOOKS_GCS)
+    overrides = {
+        "container_overrides": [{"args": args}],
+        "task_count": len(horizontes),
+        "timeout": f"{int(TEMPO_MAX_TAREFA.total_seconds())}s",
     }
-    log.info("conf das DAGs de modelo: %s", conf)
-    return conf
-
-
-def disparar_modelo(modelo: str, conf, **kwargs) -> TriggerDagRunOperator:
-    """Dispara a DAG do modelo e espera o fim dela sem ocupar vaga de worker (triggerer)."""
-    return TriggerDagRunOperator(
-        task_id=f"modelo_{modelo}",
-        trigger_dag_id=dag_id_do_modelo(modelo),
-        trigger_run_id=f"{{{{ run_id }}}}__{modelo}",
-        conf=conf,
-        wait_for_completion=True,
-        deferrable=True,
-        poke_interval=60,
-        allowed_states=["success"],
-        failed_states=["failed"],
-        reset_dag_run=True,  # limpar a tarefa dispara de novo, substituindo a run anterior do modelo
-        retries=0,
-        execution_timeout=TEMPO_MAX_MODELO,
-        **kwargs,
+    log.info(
+        "Cloud Run Job %s (projeto %s, região %s): %d tarefa(s), uma por horizonte %s",
+        TREINO_JOB,
+        GCP_PROJETO,
+        CLOUD_RUN_REGIAO,
+        len(horizontes),
+        list(horizontes),
     )
+    log.info("argumentos: %s", " ".join(args))
+    log.info("notebooks executados em: %s/<execução>/h<horizonte>/<modelo>.ipynb", NOTEBOOKS_GCS)
+    return overrides
 
 
 # ---------------------------------------------------------------------------------------
@@ -298,13 +324,13 @@ def algum_resultado(compares=None) -> list[str]:
 
 with DAG(
     dag_id="atlas_dengue_forecast_br",
-    description="Orquestra os seis modelos (uma DAG cada) em 4 horizontes, compara e exporta.",
+    description="Treina os seis modelos em 4 horizontes no Cloud Run, compara e exporta.",
     doc_md=__doc__,
     schedule=None,  # só por disparo: etl_brasil (quando a gold muda) ou à mão
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,
-    # os disparos esperam no triggerer; o limite real dos treinos é o pool atlas_treino
+    # o treino espera no triggerer; a comparação roda um horizonte por tarefa
     max_active_tasks=8,
     dagrun_timeout=timedelta(hours=12),
     tags=["atlas", "ml", "forecast"],
@@ -316,16 +342,25 @@ with DAG(
     cfg = configuracao()
     horizontes = lista_de_horizontes()
     inicio = iniciar_execucao(pipeline_run, cfg["fonte"])
-    conf = conf_dos_modelos(cfg, horizontes, inicio)
+    pedido = pedido_do_treino(cfg, horizontes, inicio)
 
-    # as cinco bases em paralelo (cada uma na sua DAG); o ensemble depois delas, com sucesso ou falha
-    bases = [disparar_modelo(m, conf) for m in BASES]
-    ensemble = disparar_modelo("ensemble", conf, trigger_rule="all_done")
-    bases >> ensemble
+    # os seis modelos de cada horizonte no Cloud Run Job; a espera fica no triggerer
+    treino = CloudRunExecuteJobOperator(
+        task_id="treinar_na_nuvem",
+        project_id=GCP_PROJETO,
+        region=CLOUD_RUN_REGIAO,
+        job_name=TREINO_JOB,
+        overrides=pedido,
+        deferrable=True,
+        polling_period_seconds=60,
+        timeout_seconds=TEMPO_MAX_TREINO.total_seconds(),
+        execution_timeout=TEMPO_MAX_TREINO,
+        retries=0,  # repetir é disparar a DAG de novo: o Job treinaria tudo outra vez
+    )
 
-    # all_done: compara o que deu certo mesmo se alguma DAG de modelo falhou
+    # all_done: compara o que deu certo mesmo se algum modelo falhou no Job
     compares = comparar.partial(pipeline_run=pipeline_run).expand(horizon=horizontes)
-    ensemble >> compares
+    treino >> compares
 
     exportar = TriggerDagRunOperator(
         task_id="exportar",

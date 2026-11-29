@@ -5,12 +5,14 @@ disparada em sequência; a seguinte só começa quando a anterior termina com su
 
     ingestao_sinan ──► modelagem_dbt ──► decidir_treino ──► treino_previsao
     (ingestao_sinan_brasil,   (dbt_brasil: só se    (só se a gold    (atlas_dengue_forecast_br com a
-     espera até 3 h por        a bronze mudou)       mudou desde o    base inteira; no fim dispara a
-     dados novos)                                    treino vigente)  exportação para o BigQuery)
+     verifica uma vez; sem     a bronze mudou)       mudou desde o    base inteira; no fim dispara a
+     dados novos, pula)                              treino vigente)  exportação para o BigQuery)
 
 - A espera pelas filhas fica no triggerer (deferrable): não ocupa vaga do LocalExecutor.
 - Falha numa etapa: as seguintes não rodam e a etl_brasil fica com falha; o site continua com a
   gold e as previsões anteriores. Cada DAG pode ser reexecutada sozinha.
+- Sem dados novos no OpenDataSUS, a ingestão termina com sucesso sem carregar nada, e o dbt e o
+  treino se pulam (a gold não muda); a próxima tentativa é a do dia seguinte.
 - `forcar_dbt` e `forcar_treino` refazem as etapas mesmo sem dados novos.
 """
 
@@ -28,7 +30,6 @@ FUSO = "America/Sao_Paulo"
 AMBIENTE = os.environ.get("ATLAS_ENV", "dev")
 # só hml e prod treinam todo dia; em dev a DAG roda à mão (não treina a base inteira na máquina local)
 AGENDA = CronTriggerTimetable("0 3 * * *", timezone=FUSO) if AMBIENTE in ("hml", "prod") else None
-JANELA_SINAN_HORAS = 3
 
 
 @task.short_circuit(ignore_downstream_trigger_rules=True)
@@ -88,7 +89,7 @@ with DAG(
     },
     default_args={"owner": "atlas", "retries": 0},
 ) as dag:
-    ingestao = disparar("ingestao_sinan", "ingestao_sinan_brasil", {"janela_horas": JANELA_SINAN_HORAS})
+    ingestao = disparar("ingestao_sinan", "ingestao_sinan_brasil", {})
     modelagem = disparar("modelagem_dbt", "dbt_brasil", {"forcar_dbt": "{{ params.forcar_dbt }}"})
     # fonte vazia = gold completa (todas as UFs e todo o período), nunca a amostra avulsa
     treino = disparar("treino_previsao", "atlas_dengue_forecast_br", {"fonte": ""})

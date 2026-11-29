@@ -113,15 +113,30 @@ def test_o_clone_do_git_sync_nao_e_usado():
     assert "clone" not in modulo.semear.__code__.co_varnames
 
 
-def test_volume_com_trabalho_do_usuario_nao_e_sobrescrito(tmp_path):
-    imagem = criar(tmp_path / "imagem", **{"svr/svr.ipynb": "da imagem"})
-    trabalho = criar(tmp_path / "trabalho", **{"meu.ipynb": "trabalho do usuário"})
-    assert semeador().semear(trabalho, imagem) == "nada"
-    assert not (trabalho / "notebooks").exists()
+def test_trabalho_do_usuario_nao_e_sobrescrito_e_o_que_falta_chega_virgem(tmp_path):
+    imagem = criar(tmp_path / "imagem", **{"svr/svr.ipynb": "da imagem", "lstm/lstm.ipynb": "lstm da imagem"})
+    trabalho = criar(
+        tmp_path / "trabalho",
+        **{"meu.ipynb": "trabalho do usuário", "notebooks/svr/svr.ipynb": "svr executado pelo usuário"},
+    )
+    assert semeador().semear(trabalho, imagem) == "imagem"
     assert (trabalho / "meu.ipynb").read_text(encoding="utf-8") == "trabalho do usuário"
+    assert (trabalho / "notebooks/svr/svr.ipynb").read_text(encoding="utf-8") == "svr executado pelo usuário"
+    assert (trabalho / "notebooks/lstm/lstm.ipynb").read_text(encoding="utf-8") == "lstm da imagem"
 
 
-def test_lost_found_de_volume_novo_nao_conta_como_trabalho(tmp_path):
+def test_notebook_apagado_volta_limpo_no_proximo_inicio(tmp_path):
+    imagem = criar(tmp_path / "imagem", **{"svr/svr.ipynb": "virgem"})
+    trabalho = tmp_path / "trabalho"
+    semear = semeador().semear
+    assert semear(trabalho, imagem) == "imagem"
+    (trabalho / "notebooks/svr/svr.ipynb").unlink()
+    assert semear(trabalho, imagem) == "imagem"
+    assert (trabalho / "notebooks/svr/svr.ipynb").read_text(encoding="utf-8") == "virgem"
+    assert semear(trabalho, imagem) == "nada"  # nada faltando: não mexe em nada
+
+
+def test_lost_found_de_volume_novo_nao_atrapalha(tmp_path):
     imagem = criar(tmp_path / "imagem", **{"svr/svr.ipynb": "x"})
     trabalho = tmp_path / "trabalho"
     (trabalho / "lost+found").mkdir(parents=True)

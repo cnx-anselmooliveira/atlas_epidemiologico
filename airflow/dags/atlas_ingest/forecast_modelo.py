@@ -224,19 +224,10 @@ def treinar(
     import os
     import time
 
-    from atlas_ml.forecast.notebook import notebooks_dir, run_model_notebook
+    from atlas_ml.forecast.notebook import model_notebook_params, notebooks_dir, run_model_notebook
 
-    params = {
-        "horizon": int(horizon),
-        "window": int(window),
-        "seed": int(seed),
-        "pipeline_run": pipeline_run,
-        "data_version_esperada": data_version,
-        "fonte": fonte or "",
-    }
-    if base_runs:
-        # ensemble: as runs dos modelos empilhados deste horizonte (as previsões deles viram features)
-        params["base_runs"] = dict(base_runs)
+    # ensemble: base_runs são as runs dos modelos empilhados deste horizonte (as previsões viram features)
+    params = model_notebook_params(horizon, window, seed, pipeline_run, data_version, fonte, base_runs)
     nome = f"train-{model}-h{horizon}"
     print(f"=== {model}, horizonte {horizon} semana(s) à frente", flush=True)
     print(f"notebook: {notebooks_dir() / model / (model + '.ipynb')} (versão {notebook_sha})", flush=True)

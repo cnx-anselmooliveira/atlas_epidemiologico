@@ -42,11 +42,11 @@ As tarefas herdam o ambiente do container (`MLFLOW_TRACKING_URI`, `ATLAS_ENV`, `
 | DAG | Agendamento | O que faz |
 |---|---|---|
 | `etl_brasil` | **diária, 03h00 de Brasília** (hml e prod; em dev, manual) | Orquestra o fluxo do Brasil: dispara e espera, em sequência, `ingestao_sinan_brasil`, `dbt_brasil` e o treino (`atlas_dengue_forecast_br`, base inteira). O dbt e o treino só rodam com dados novos. Parâmetros `forcar_dbt` e `forcar_treino` |
-| `ingestao_sinan_brasil` | disparada (ou manual) | Sync do SINAN: OpenDataSUS → landing no bucket → tabela bronze. Parâmetro `janela_horas` (0 = verifica uma vez; a `etl_brasil` usa 3) |
+| `ingestao_sinan_brasil` | disparada (ou manual) | Sync do SINAN: OpenDataSUS → landing no bucket → tabela bronze. Verifica uma vez: sem dados novos, termina sem carregar nada |
 | `dbt_brasil` | disparada (ou manual) | Modelagem dbt pelo **Cosmos**, `seed → bronze → silver → gold`, uma tarefa por model com os testes logo depois, só se a bronze do SINAN for mais nova que a gold (ou com `forcar_dbt`) |
 | `process_dbt_docs_atlas` | manual | Gera o dbt docs (`index.html`, `manifest.json`, `catalog.json`) e publica em `gs://ppgcc-bucket/dbt_docs/<ATLAS_ENV>/`; o Airflow mostra no menu de dbt docs |
-| `atlas_dengue_forecast_br` | disparada pela `etl_brasil` (ou manual) | **Orquestrador** da previsão de dengue por UF em 4 horizontes: `iniciar_execucao → 5 DAGs de modelo-base (baseline bayesiano, Chronos, CatBoost, SVR, LSTM) → DAG do ensemble → comparar por horizonte → exportar`. Fixa a versão da gold e a dos notebooks e dispara cada DAG de modelo individualmente, esperando no triggerer (sem vaga de worker). A comparação é código desta DAG, e a exportação só é disparada se algum horizonte teve modelo. Parâmetros opcionais `window`, `horizons`, `seed` e `fonte` (vazio = gold completa). Detalhes em [DAGs de previsão](#dags-de-previsão-uma-por-modelo) |
-| `atlas_forecast_<modelo>` (seis) | disparada pelo orquestrador (ou manual) | Treina **um** modelo (`baseline_bayes`, `chronos`, `catboost`, `svr`, `lstm` ou `ensemble`) nos horizontes pedidos e registra no MLflow como `atlas-br-<modelo>-h<H>`. Sozinha, não compara nem exporta. Nasce despausada |
+| `atlas_dengue_forecast_br` | disparada pela `etl_brasil` (ou manual) | **Orquestrador** da previsão de dengue por UF em 4 horizontes: `iniciar_execucao → pedido_do_treino → treinar_na_nuvem (Cloud Run Job, os seis modelos) → comparar por horizonte → exportar`. Fixa a versão da gold e a dos notebooks, dispara o Job `atlas-treino-<ambiente>-tudo` uma vez (uma tarefa por horizonte) e espera no triggerer. A comparação é código desta DAG, e a exportação só é disparada se algum horizonte teve modelo. Parâmetros opcionais `window`, `horizons`, `seed` e `fonte` (vazio = gold completa). Detalhes em [Treino no Cloud Run](#treino-no-cloud-run-orquestrador) |
+| `atlas_forecast_<modelo>` (seis) | manual (o orquestrador não as usa mais) | Treina **um** modelo na VPS (`baseline_bayes`, `chronos`, `catboost`, `svr`, `lstm` ou `ensemble`) nos horizontes pedidos e registra no MLflow como `atlas-br-<modelo>-h<H>`. Sozinha, não compara nem exporta. Nasce despausada |
 
 ### etl_brasil (fluxo diário do Brasil)
 
@@ -67,12 +67,12 @@ ingestao_sinan ─► modelagem_dbt ─► decidir_treino ─► treino_previsao
 ### ingestao_sinan_brasil e dbt_brasil (sync do SINAN + Cosmos)
 
 ```
-ingestao_sinan_brasil: detectar_diferencas (sensor) ─► baixar/apagar[arquivo] ─► carregar_bronze/validar/marcar_carregado[ano]
+ingestao_sinan_brasil: detectar_diferencas ─► baixar/apagar[arquivo] ─► carregar_bronze/validar/marcar_carregado[ano]
                        remover_da_bronze[ano] ─► resumo
 dbt_brasil:            decidir_dbt ─► [seed] ─► [bronze] ─► [silver] ─► [gold]
 ```
 
-- **Sensor:** com `janela_horas` > 0 (a `etl_brasil` usa 3), espera até haver diferença entre o OpenDataSUS e o landing, conferindo a cada 30 min, sem ocupar o worker entre as checagens. Sem diferença na janela, termina "sem dados novos". Disparada à mão (`janela_horas` 0), verifica uma vez.
+- **Verificação:** compara o OpenDataSUS com o landing uma vez, sem esperar. Sem diferença, termina com sucesso, "sem dados novos": as cargas ficam `skipped`, o dbt e o treino se pulam e a próxima tentativa é a do dia seguinte (03h00).
 - **Sync do SINAN (espelho exato):**
   - o sensor compara `ETag`/`Last-Modified` dos arquivos `DENGBR<aa>.csv.zip` com a metadata dos objetos em `gs://ppgcc-bucket/landing/sinan/dengue/`;
   - arquivo novo ou alterado é baixado (zip original + CSV) e substitui o anterior; arquivo que sumiu da origem é apagado do landing e o ano sai da bronze.
@@ -103,17 +103,29 @@ dbt_brasil:            decidir_dbt ─► [seed] ─► [bronze] ─► [silver]
   - Em dev, ela vem por variável de ambiente com o caminho da chave montada (`key_path`), sem o conteúdo.
   - Em hml/prod, cadastre pela UI (Admin → Connections, tipo Google Cloud, campo Keyfile JSON) e ajuste o sufixo do `DBT_DOCS_PROJECTS` na stack.
 
-### DAGs de previsão (uma por modelo)
-
-Cada modelo treina na própria DAG, `atlas_forecast_<modelo>`, montada por `dags/atlas_ingest/forecast_modelo.py` (um arquivo `dags/atlas_forecast_<modelo>.py` por modelo, que só chama a fábrica). O orquestrador `atlas_dengue_forecast_br` dispara as seis no processo completo.
+### Treino no Cloud Run (orquestrador)
 
 ```
-atlas_dengue_forecast_br (orquestrador)
-  configuracao → lista_de_horizontes → iniciar_execucao → conf_dos_modelos
-    → modelo_baseline_bayes, modelo_chronos, modelo_catboost, modelo_svr, modelo_lstm (em paralelo)
-    → modelo_ensemble (depois das cinco, com sucesso ou falha)
+atlas_dengue_forecast_br
+  configuracao → lista_de_horizontes → iniciar_execucao → pedido_do_treino
+    → treinar_na_nuvem (Cloud Run Job; uma tarefa por horizonte, os seis modelos em cada)
     → comparar[h] (all_done) → algum_resultado → exportar (process_forecast_export_atlas)
+```
 
+- **Job:** `ATLAS_TREINO_JOB` (padrão `atlas-treino-<ATLAS_ENV>-tudo`), na região `CLOUD_RUN_REGION` (padrão `us-central1`, a dos dados), projeto `GCP_PROJECT`. Roda a imagem `ml-train` com `atlas-ml treinar-todos`: em cada horizonte, `baseline_bayes`, `chronos`, `catboost`, `svr`, `lstm` e, por último, o `ensemble` com as runs de CatBoost, SVR e LSTM desta execução. A falha de um modelo não para os outros.
+- **Versões:** o Job baixa do GitHub os notebooks do commit do git-sync (`--notebook-sha`) e confere a versão da gold (`--data-version`); todas as runs levam `atlas.pipeline_run` = `run_id` do orquestrador.
+- **Notebooks executados:** além do artefato `notebook/` de cada run no MLflow, ficam em `ATLAS_NOTEBOOKS_GCS/<run_id>/h<h>/<modelo>.ipynb` (padrão `gs://ppgcc-bucket/forecast/notebooks/<ATLAS_ENV>`), com um `resumo.json` por horizonte. O notebook que falhou também vai, até a célula do erro.
+- **Credencial:** a da Connection `google_cloud_default` (a `training_sa`), com `roles/run.developer` no Job, `roles/run.viewer` no projeto e `iam.serviceAccountUser` na conta do Job (`atlas-treino-<ambiente>`). O Job grava no MLflow com o usuário dos secrets `atlas-<ambiente>-mlflow-treino-{usuario,senha}`.
+- **Logs:** `pedido_do_treino` mostra o Job e os argumentos; `treinar_na_nuvem` traz os links da execução e dos logs no Cloud Run, onde fica o log de cada modelo (linha `concluído`/`FALHOU` e, no fim, o resumo com o tempo de cada um).
+- **Repetir:** dispare a DAG de novo (`retries` 0 no treino: limpar só a tarefa treinaria tudo outra vez com o mesmo `pipeline_run`).
+
+### DAGs de previsão (uma por modelo, treino na VPS)
+
+Fora do processo completo, que usa o Cloud Run: servem para treinar ou depurar um modelo na VPS, à mão.
+
+Cada uma é montada por `dags/atlas_ingest/forecast_modelo.py` (um arquivo `dags/atlas_forecast_<modelo>.py` por modelo, que só chama a fábrica).
+
+```
 atlas_forecast_<modelo>
   configuracao → lista_de_horizontes → iniciar
     → horizonte[h]: [bases →] treinar        (um grupo por horizonte; um que falha não para os outros)
@@ -128,5 +140,5 @@ atlas_forecast_<modelo>
   {"horizons": [1]}
   ```
 - **Ensemble:** a tarefa `horizonte.bases` busca no MLflow as runs concluídas de CatBoost, SVR e LSTM daquele horizonte: as do mesmo `pipeline_run` quando vem do orquestrador; sozinha, as mais recentes com a mesma versão da gold. Se faltar alguma, o horizonte falha dizendo qual modelo treinar antes.
-- **Despausadas ao nascer:** as seis nascem despausadas (`is_paused_upon_creation=False`), porque o orquestrador esperaria até 8 h por uma run parada na fila. **Não as pause.**
+- **Despausadas ao nascer:** as seis nascem despausadas (`is_paused_upon_creation=False`).
 - **Logs:** `iniciar` mostra as versões (recebidas ou lidas agora) e o notebook; `horizonte.treinar[h]` mostra os parâmetros, a duração, as métricas de teste, a run e a versão registrada; `horizonte.bases[h]` mostra as runs escolhidas, com janela e semente.

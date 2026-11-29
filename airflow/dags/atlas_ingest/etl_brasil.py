@@ -104,8 +104,3 @@ def data_versions_vigentes(sessao: Any, base_url: str, alias: str, nomes: list[s
         tags = {t["key"]: t["value"] for t in rr.json()["run"]["data"].get("tags", [])}
         resultado[nome] = tags.get("atlas.data_version")
     return resultado
-
-
-def dentro_da_janela(inicio: datetime, agora: datetime, janela_horas: float) -> bool:
-    """O sensor ainda espera dados novos? (janela 0 = uma verificação só)."""
-    return janela_horas > 0 and (agora - inicio).total_seconds() < janela_horas * 3600
