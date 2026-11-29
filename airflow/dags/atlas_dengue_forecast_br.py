@@ -197,8 +197,13 @@ def pedido_do_treino(cfg: dict, horizontes: list[int], inicio: dict) -> dict:
 # ---------------------------------------------------------------------------------------
 # 2) Comparação dos modelos de um horizonte
 # ---------------------------------------------------------------------------------------
+# um horizonte por vez: cada instância sobe o Python do ML (~0,5 GB) e hml e prod dividem a VPS
 @task.external_python(
-    python="/opt/atlas-ml/bin/python", expect_airflow=False, retries=0, trigger_rule="all_done"
+    python="/opt/atlas-ml/bin/python",
+    expect_airflow=False,
+    retries=0,
+    trigger_rule="all_done",
+    max_active_tis_per_dagrun=1,
 )
 def comparar(horizon, pipeline_run, _depende_de=None):
     """Compara as runs de um horizonte nesta execução e registra a run `compare`.

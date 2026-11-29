@@ -1,6 +1,6 @@
 """Fluxo diário do Brasil: SINAN → bronze → dbt → treino dos modelos de previsão.
 
-Todo dia às 03h00 de Brasília em hml e prod (em dev, só à mão). Cada etapa é uma DAG própria,
+Todo dia às 02h00 de Brasília em hml e às 03h00 em prod (em dev, só à mão). Cada etapa é uma DAG própria,
 disparada em sequência; a seguinte só começa quando a anterior termina com sucesso.
 
     ingestao_sinan ──► modelagem_dbt ──► decidir_treino ──► treino_previsao
@@ -29,7 +29,10 @@ from airflow.timetables.trigger import CronTriggerTimetable
 FUSO = "America/Sao_Paulo"
 AMBIENTE = os.environ.get("ATLAS_ENV", "dev")
 # só hml e prod treinam todo dia; em dev a DAG roda à mão (não treina a base inteira na máquina local)
-AGENDA = CronTriggerTimetable("0 3 * * *", timezone=FUSO) if AMBIENTE in ("hml", "prod") else None
+# hml às 02h00 e prod às 03h00: os dois rodam na mesma VPS, e os orquestradores dos dois ambientes ao
+# mesmo tempo (as tarefas no venv do ML) apertariam a memória do nó. Em dev, só à mão.
+HORARIOS = {"hml": "0 2 * * *", "prod": "0 3 * * *"}
+AGENDA = CronTriggerTimetable(HORARIOS[AMBIENTE], timezone=FUSO) if AMBIENTE in HORARIOS else None
 
 
 @task.short_circuit(ignore_downstream_trigger_rules=True)
@@ -72,7 +75,7 @@ def disparar(task_id: str, dag_id: str, conf: dict) -> TriggerDagRunOperator:
 
 with DAG(
     dag_id="etl_brasil",
-    description="Fluxo diário do Brasil: SINAN, dbt e treino, só com dados novos (03h00 de Brasília).",
+    description="Fluxo diário do Brasil: SINAN, dbt e treino, só com dados novos (hml 02h00, prod 03h00).",
     schedule=AGENDA,
     start_date=pendulum.datetime(2026, 11, 1, tz=FUSO),
     catchup=False,
