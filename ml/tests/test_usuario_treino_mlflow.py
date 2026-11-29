@@ -24,6 +24,7 @@ class MLflowFalso:
         self.permissoes = {}  # (tipo, recurso, usuário) -> permissão
         self.modelos = list(modelos)
         self.escritas = []
+        self.tem_experimento = True
 
     def __call__(self, metodo, caminho, corpo=None):
         corpo = dict(corpo or {})
@@ -41,7 +42,12 @@ class MLflowFalso:
             self.usuarios[corpo["username"]] = corpo["password"]
             return 200, {}
         if caminho.endswith("/experiments/get-by-name"):
+            if not self.tem_experimento:
+                return 404, {"error_code": "RESOURCE_DOES_NOT_EXIST"}
             return 200, {"experiment": {"experiment_id": "7", "name": corpo["experiment_name"]}}
+        if caminho.endswith("/experiments/create"):
+            self.tem_experimento = True
+            return 200, {"experiment_id": "7"}
         if caminho.endswith("/registered-models/search"):
             return 200, {"registered_models": [{"name": n} for n in self.modelos]}
         for tipo, chave, campo in (
@@ -129,3 +135,13 @@ def test_main_exige_as_variaveis_sem_imprimir_a_senha(monkeypatch, capsys):
     assert m.main(["x", "hml"]) == 2
     err = capsys.readouterr().err
     assert "MLFLOW_TRACKING_URI" in err and SENHA not in err
+
+
+def test_mlflow_novo_cria_o_experimento_e_da_edit():
+    falso = MLflowFalso([])
+    falso.tem_experimento = False
+    saidas = []
+    modulo().aplicar(falso, "prod", SENHA, saidas.append)
+    assert ("POST", "/api/2.0/mlflow/experiments/create") in falso.escritas
+    assert falso.permissoes[("experiments", "7", "treino-cloudrun-prod")] == "EDIT"
+    assert any("criado" in s for s in saidas)
