@@ -1,0 +1,26 @@
+version: 2
+
+seeds:
+  - name: seed_provincia_argentina
+    description: >
+      As 24 jurisdições da Argentina (23 províncias e a Cidade Autônoma de Buenos Aires): código
+      ISO 3166-2:AR sem o prefixo "AR-" (uma letra, usado como região em toda a previsão e no
+      site), código INDEC de 2 dígitos (o da fonte de casos) e nome oficial. As letras não
+      colidem com as siglas de duas letras das UFs do Brasil nem com os códigos de país.
+      A província desconhecida da fonte (INDEC 99) não está aqui: entra só no total do país.
+    config:
+      tags: [argentina]
+      column_types:
+        uf: string
+        indec_code: string
+        province_name: string
+    columns:
+      - name: uf
+        description: Código ISO 3166-2:AR sem prefixo (ex. C = Cidade Autônoma de Buenos Aires, X = Córdoba).
+        data_tests: [unique, not_null]
+      - name: indec_code
+        description: Código INDEC da província, 2 dígitos com zero à esquerda (ex. 02 = CABA).
+        data_tests: [unique, not_null]
+      - name: province_name
+        description: Nome oficial da jurisdição.
+        data_tests: [unique, not_null]

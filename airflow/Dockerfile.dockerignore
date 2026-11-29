@@ -1,0 +1,17 @@
+# Contexto = raiz do repositório; envia só o que a imagem do Airflow usa
+*
+!ml/pyproject.toml
+!ml/uv.lock
+!ml/README.md
+!ml/src/**
+!ml/notebooks/**
+!airflow/dags/**
+!airflow/config/**
+!airflow/tests/**
+**/__pycache__
+# Gerados pelo dbt e ambiente local: nunca entram na imagem
+airflow/dags/utfpr_dengue/target
+airflow/dags/utfpr_dengue/logs
+airflow/dags/utfpr_dengue/dbt_packages
+airflow/dags/utfpr_dengue/.venv
+airflow/dags/utfpr_dengue/.user.yml

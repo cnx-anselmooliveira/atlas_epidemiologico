@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: silver_dengue_casos_provincia_semana_argentina
+    description: >
+      Casos confirmados de dengue da Argentina por jurisdição de residência e semana
+      epidemiológica, só nas semanas com caso (eventos "Dengue" e "Dengue durante la gestación";
+      Zika fora). Casos sem província conhecida (INDEC 99) ficam com uf nula. Uma "semana 53"
+      publicada num ano de 52 semanas é somada à semana 1 do ano seguinte.
+    columns:
+      - name: uf
+        description: Código ISO 3166-2:AR sem prefixo; nulo para província desconhecida.
+      - name: indec_code
+        description: Código INDEC da província, como na fonte (99 = desconhecida).
+        data_tests: [not_null]
+      - name: week_start
+        description: Domingo que inicia a semana epidemiológica.
+        data_tests: [not_null]
+      - name: epi_year
+        description: Ano epidemiológico (recalculado do week_start).
+      - name: epi_week
+        description: Semana epidemiológica (recalculada do week_start).
+      - name: cases
+        description: Casos confirmados.
+        data_tests: [not_null]
+      - name: pregnancy_cases
+        description: Dos casos, os do evento "Dengue durante la gestación".

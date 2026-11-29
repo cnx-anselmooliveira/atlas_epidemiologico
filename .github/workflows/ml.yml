@@ -1,0 +1,119 @@
+# Publica as imagens do ml: a de treino atlas-ml (alvo runtime de ml/Dockerfile), a do Jupyter (alvo notebook,
+# atlas-epidemiologia-ml-notebook) e a do treino no Cloud Run (alvo train, atlas-epidemiologia-ml-train, que também
+# atualiza os Cloud Run Jobs do ambiente). dev e hml por push, X.Y por tag, ou à mão.
+name: ml
+
+on:
+  push:
+    branches: [dev, hml]
+    paths:
+      - "ml/**"
+      # notebooks chegam ao Airflow pelo git-sync; o Jupyter de hml os recebe no próximo build da imagem
+      - "!ml/notebooks/**"
+      - ".github/workflows/ml.yml"
+      - ".github/workflows/_image.yml"
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ml-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    uses: ./.github/workflows/_image.yml
+    with:
+      image: ml
+      context: ml
+      target: runtime
+    secrets: inherit
+
+  image-notebook:
+    # Depois da imagem ml e sem repetir os testes: o ci.yml cancela execuções simultâneas do mesmo workflow e
+    # ref, então os dois jobs em paralelo se cancelavam e a ml-notebook não era publicada. Os testes do mesmo
+    # commit já passaram no job image (é o que libera esta publicação).
+    needs: image
+    uses: ./.github/workflows/_image.yml
+    with:
+      testes: false
+      image: ml-notebook
+      context: ml
+      target: notebook
+      # CatBoost, PyTorch, PyMC e Chronos: as mesmas versões que o Airflow usa nos notebooks dos modelos
+      build_args: |
+        ATLAS_ML_EXTRAS=models
+    secrets: inherit
+
+  image-train:
+    # Treino no Cloud Run (add-cloud-run-training): alvo train, com os modelos. Depois da imagem ml e sem repetir os
+    # testes, pelo mesmo motivo da ml-notebook. Não roda no stack: o deploy é o deploy-train abaixo.
+    needs: image
+    uses: ./.github/workflows/_image.yml
+    with:
+      testes: false
+      implantar: false
+      image: ml-train
+      context: ml
+      target: train
+      build_args: |
+        ATLAS_ML_EXTRAS=models
+    secrets: inherit
+
+  deploy-train:
+    # Aponta o Cloud Run Job de treino do ambiente (atlas-treino-<amb>-tudo, disparado pela atlas_dengue_forecast_br)
+    # para a imagem recém-publicada, fixada pelo digest (via o repositório remoto "dockerhub" do Artifact Registry).
+    # Autenticação por Workload Identity
+    # Federation: nenhuma chave do GCP no GitHub. Variáveis do Environment: GCP_WIF_PROVIDER, GCP_DEPLOY_SA,
+    # CLOUD_RUN_REGION e (opcional) GCP_PROJECT. Sem elas, avisa e não falha (a imagem já foi publicada).
+    name: Implantar ml-train (Cloud Run Job)
+    needs: image-train
+    if: needs.image-train.outputs.tag != 'dev'
+    runs-on: ubuntu-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'hml' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AMBIENTE: ${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'hml' }}
+      DIGEST: ${{ needs.image-train.outputs.digest }}
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      GCP_DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
+      CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT || 'ppgcc-dengue-project' }}
+    steps:
+      - name: Conferir a configuração do GCP no Environment
+        id: config
+        run: |
+          faltam=()
+          [ -n "${GCP_WIF_PROVIDER}" ] || faltam+=(GCP_WIF_PROVIDER)
+          [ -n "${GCP_DEPLOY_SA}" ] || faltam+=(GCP_DEPLOY_SA)
+          [ -n "${CLOUD_RUN_REGION}" ] || faltam+=(CLOUD_RUN_REGION)
+          if [ "${#faltam[@]}" -gt 0 ]; then
+            echo "::warning::Job do Cloud Run não atualizado: o Environment ${AMBIENTE} não tem ${faltam[*]} (deploy/README.md, treino no Cloud Run). A imagem ml-train foi publicada."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Digest da imagem publicada inválido: '${DIGEST}'"
+            exit 1
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Autenticar no GCP (Workload Identity Federation)
+        if: steps.config.outputs.ok == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - name: Instalar o gcloud
+        if: steps.config.outputs.ok == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+      - name: Atualizar a imagem do Job
+        if: steps.config.outputs.ok == 'true'
+        run: |
+          imagem="${CLOUD_RUN_REGION}-docker.pkg.dev/${GCP_PROJECT}/dockerhub/anselmomendes/atlas-epidemiologia-ml-train@${DIGEST}"
+          job="atlas-treino-${AMBIENTE}-tudo"
+          gcloud run jobs update "$job" --image="$imagem" --region="$CLOUD_RUN_REGION" --project="$GCP_PROJECT" --quiet
+          echo "${job} -> ${imagem}"

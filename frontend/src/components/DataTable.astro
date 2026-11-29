@@ -1,0 +1,86 @@
+---
+// Tabela de dados (valores já formatados). Também é a alternativa textual dos gráficos.
+// Uma célula pode ser texto ou um objeto com faixa (marcador .ds-alert-level) e/ou barra
+// proporcional (.ds-cellbar, 0..1).
+export interface Coluna {
+	chave: string;
+	rotulo: string;
+	numerica?: boolean;
+}
+
+export interface CelulaRica {
+	texto: string;
+	/** data-level do design system: green, yellow, orange, red ou insufficient_history. */
+	nivel?: string;
+	/** Rótulo da faixa para leitores de tela (ex.: "Atenção"). */
+	rotuloNivel?: string;
+	proporcao?: number;
+}
+
+export type Celula = string | number | CelulaRica;
+
+interface Props {
+	colunas: readonly Coluna[];
+	linhas: readonly Record<string, Celula>[];
+	legenda?: string;
+	compacta?: boolean;
+	/** Altura limitada com rolagem (tabelas longas). */
+	rolagem?: boolean;
+	/** Primeira coluna fixa na rolagem horizontal (tabelas largas). */
+	primeiraFixa?: boolean;
+}
+const { colunas, linhas, legenda, compacta = false, rolagem = false, primeiraFixa = false } = Astro.props;
+
+const rica = (c: Celula | undefined): c is CelulaRica => typeof c === 'object' && c !== null;
+const barra = (p: number) => Math.max(0, Math.min(1, p)).toFixed(3);
+---
+
+<div class:list={['ds-table-wrap', { 'ds-table-wrap--scroll': rolagem }]}>
+	<table class:list={['ds-table', { 'ds-table--compact': compacta, 'ds-table--sticky-first': primeiraFixa }]}>
+		{legenda && <caption>{legenda}</caption>}
+		<thead>
+			<tr>
+				{
+					colunas.map((c) => (
+						<th scope="col" class:list={{ 'is-num': c.numerica }}>
+							{c.rotulo}
+						</th>
+					))
+				}
+			</tr>
+		</thead>
+		<tbody>
+			{
+				linhas.map((l) => (
+					<tr>
+						{colunas.map((c, i) => {
+							const v = l[c.chave];
+							const conteudo = !rica(v) ? (
+								v
+							) : v.proporcao !== undefined ? (
+								<div class="ds-cellbar">
+									<span>{v.texto}</span>
+									<span class="ds-cellbar__track" aria-hidden="true">
+										<span class="ds-cellbar__fill" style={`--value:${barra(v.proporcao)}`} />
+									</span>
+								</div>
+							) : v.nivel ? (
+								<span class="ds-alert-level" data-level={v.nivel}>
+									{v.texto}
+									{v.rotuloNivel && <span class="ds-sr-only"> ({v.rotuloNivel})</span>}
+								</span>
+							) : (
+								v.texto
+							);
+							return i === 0 ? (
+								<th scope="row">{conteudo}</th>
+							) : (
+								<td class:list={{ 'is-num': c.numerica }}>{conteudo}</td>
+							);
+						})}
+					</tr>
+				))
+			}
+		</tbody>
+	</table>
+</div>
