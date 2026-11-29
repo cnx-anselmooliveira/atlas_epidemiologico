@@ -15,7 +15,7 @@
 ## 3. Licença e release v1.0
 
 - [ ] 3.1 Com o usuário: criar o Environment `prod` no GitHub (Settings › Environments) com aprovação obrigatória do usuário e implantação restrita a tags `v*`. Verificar com `gh api repos/<repo>/environments` mostrando `prod` com a regra `required_reviewers`.
-- [ ] 3.2 Atualizar o comentário dos badges no `README.md` (regra de versionamento no lugar de "release vazia até a primeira tag") e registrar a v1.0 no `CHANGELOG.md` (a seção "Não lançado" vira `[1.0] - <data>`). Verificar que o `CHANGELOG.md` segue o formato do arquivo e que o README renderiza os badges.
+- [x] 3.2 Atualizar o comentário dos badges no `README.md` (regra de versionamento no lugar de "release vazia até a primeira tag") e registrar a v1.0 no `CHANGELOG.md` (a seção "Não lançado" vira `[1.0] - <data>`). Verificar que o `CHANGELOG.md` segue o formato do arquivo e que o README renderiza os badges.
 - [ ] 3.3 Com o usuário: PR `hml` → `main` com commit de merge e CI verde; depois do merge, tag `v1.0` no commit de merge da `main`. Verificar a GitHub Release v1.0 criada pelo `release.yml`, as imagens `1.0` no Docker Hub (`docker manifest inspect anselmomendes/atlas-epidemiologia-frontend:1.0`), a licença MIT na página do repositório (`gh repo view --json licenseInfo`) e os badges do README com "MIT" e "v1.0". O deploy de prod fica parado na aprovação e é recusado.
 
 ## Workflow follow-up
