@@ -17,6 +17,7 @@ import os
 
 AMBIENTES = ("dev", "hml", "prod")
 TABELA_BRONZE_SINAN = "sinan_dengue_opendatasus"
+TABELA_BRONZE_ARGENTINA = "bronze_dengue_argentina_arquivos"
 TABELA_GOLD_CASOS = "gold_dengue_casos_provaveis_uf_semanal"
 
 
@@ -46,6 +47,16 @@ def dataset(camada: str, valor: str | None = None) -> str:
 def prefixo_landing(valor: str | None = None) -> str:
     amb = ambiente(valor)
     return "landing/sinan/dengue/" if amb == "dev" else f"landing/{amb}/sinan/dengue/"
+
+
+def prefixo_landing_argentina(valor: str | None = None) -> str:
+    """Landing dos arquivos de vigilância de dengue da Argentina (sempre com o ambiente no caminho)."""
+    return f"landing/{ambiente(valor)}/argentina/dengue/"
+
+
+def bronze_argentina(valor: str | None = None) -> str:
+    """`dataset.tabela` da bronze dos arquivos da Argentina no ambiente."""
+    return f"{dataset('bronze', valor)}.{TABELA_BRONZE_ARGENTINA}"
 
 
 def bronze_sinan(valor: str | None = None) -> str:
