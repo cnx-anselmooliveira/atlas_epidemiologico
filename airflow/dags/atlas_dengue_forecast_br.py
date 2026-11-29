@@ -25,8 +25,8 @@ onde o site lê.
   em dev o @dev vem do registro e em prod a promoção é manual (atlas-ml promote --to prod).
 - algum_resultado / exportar: a exportação só é disparada se algum horizonte teve modelo comparado;
   sem nenhum, a execução termina com falha.
-- As DAGs atlas_forecast_<modelo> (treino na VPS, um modelo por vez) continuam disponíveis para
-  disparo manual, mas esta DAG não as usa mais.
+- Não há treino dentro do Airflow: as DAGs atlas_forecast_<modelo> foram removidas. Um modelo isolado
+  se treina executando o Job à mão (airflow/README.md, "Treinar um modelo isolado").
 
 Onde ler o que aconteceu (logs de cada tarefa na UI do Airflow):
 - configuracao / lista_de_horizontes: os parâmetros efetivos do disparo (janela, semente, fonte, horizontes);

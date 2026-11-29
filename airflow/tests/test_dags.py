@@ -240,7 +240,6 @@ def test_so_a_etl_brasil_tem_agenda():
         "ingestao_sinan_brasil",
         "dbt_brasil",
         "atlas_dengue_forecast_br",
-        *(f"atlas_forecast_{m}" for m in FORECAST_MODELOS),
         "process_forecast_export_atlas",
         "process_dbt_docs_atlas",
     ):
@@ -259,84 +258,11 @@ def test_docs_dag():
     assert task.retries == 0
 
 
-FORECAST_BASES = ["baseline_bayes", "chronos", "catboost", "svr", "lstm"]
-FORECAST_MODELOS = FORECAST_BASES + ["ensemble"]
-PESADOS = ("lstm", "baseline_bayes", "chronos")
 VENV_ML = "/opt/atlas-ml/bin/python"
 
 
 def _forecast():
     return _dagbag().dags["atlas_dengue_forecast_br"]
-
-
-def _modelo(nome):
-    return _dagbag().dags[f"atlas_forecast_{nome}"]
-
-
-def test_forecast_uma_dag_por_modelo():
-    from airflow.sdk.definitions.mappedoperator import MappedOperator
-
-    for nome in FORECAST_MODELOS:
-        dag = _modelo(nome)
-        assert _sem_agenda(dag), f"{nome}: só por disparo (orquestrador ou à mão)"
-        # despausada ao nascer: senão o orquestrador esperaria para sempre por uma run na fila
-        assert dag.is_paused_upon_creation is False, nome
-        assert dag.max_active_runs == 1 and dag.max_active_tasks == 2, nome
-        assert dag.dagrun_timeout.total_seconds() == 8 * 3600, nome
-        esperado = {
-            "configuracao",
-            "lista_de_horizontes",
-            "iniciar",
-            "horizonte.treinar",
-            "concluir",
-            "limpar",
-        }
-        if nome == "ensemble":
-            esperado.add("horizonte.bases")
-        assert set(dag.task_ids) == esperado, (nome, dag.task_ids)
-        # pool dos treinos: pesados ocupam as 2 vagas (um por vez), leves 1; todos com tempo máximo
-        treinar = dag.get_task("horizonte.treinar")
-        assert treinar.pool == "atlas_treino", nome
-        assert treinar.pool_slots == (2 if nome in PESADOS else 1), nome
-        assert treinar.execution_timeout.total_seconds() == 3 * 3600, nome
-        assert treinar.retries == 1, nome
-        # um grupo por horizonte (mapeado): um horizonte que falha não para os outros
-        assert treinar.get_closest_mapped_task_group() is not None, nome
-        assert "iniciar" in treinar.upstream_task_ids, nome
-        for t in ("iniciar", "horizonte.treinar", "limpar"):
-            assert dag.get_task(t).python == VENV_ML, (nome, t)
-        # concluir (all_success) marca a run como falha se algum horizonte falhou; limpar roda sempre
-        concluir = dag.get_task("concluir")
-        assert concluir.trigger_rule == "all_success" and "horizonte.treinar" in concluir.upstream_task_ids
-        limpar = dag.get_task("limpar")
-        assert limpar.trigger_rule == "all_done" and limpar.retries == 0
-        assert "horizonte.treinar" in limpar.upstream_task_ids
-        assert not isinstance(concluir, MappedOperator) and not isinstance(limpar, MappedOperator)
-        # sozinha não compara nem exporta
-        assert not any("compar" in t or "export" in t for t in dag.task_ids), nome
-        for t in dag.tasks:
-            assert type(t).__name__ not in ("BashOperator", "TriggerDagRunOperator"), (nome, t.task_id)
-
-
-def test_forecast_ensemble_busca_as_bases():
-    dag = _modelo("ensemble")
-    bases = dag.get_task("horizonte.bases")
-    assert bases.python == VENV_ML
-    assert bases.get_closest_mapped_task_group() is not None
-    assert "horizonte.bases" in dag.get_task("horizonte.treinar").upstream_task_ids
-    for nome in FORECAST_BASES:
-        assert "horizonte.bases" not in _modelo(nome).task_ids, nome
-
-
-def test_forecast_parametros_das_dags_de_modelo():
-    for nome in FORECAST_MODELOS:
-        dag = _modelo(nome)
-        assert dag.params["window"] == 12 and dag.params["seed"] == 42, nome
-        assert dag.params["horizons"] == [1, 2, 3, 4], nome
-        # preenchidos pelo orquestrador; vazios no disparo isolado
-        for p in ("fonte", "pipeline_run", "data_version", "notebook_sha"):
-            param = dag.params.get_param(p)
-            assert param.resolve(None) is None and param.resolve("") == "", (nome, p)
 
 
 def test_forecast_horizontes_validados():
@@ -370,10 +296,9 @@ def test_forecast_orquestrador():
         "exportar",
     }
     assert set(dag.task_ids) == esperado, dag.task_ids
-    # o orquestrador não dispara mais as DAGs de modelo (que continuam existindo, para uso manual)
+    # o treino é só no Cloud Run: não há DAGs de modelo nem tarefas de treino no Airflow
     assert not any(t.startswith("modelo_") or t.startswith("horizonte.") for t in dag.task_ids)
-    for m in FORECAST_MODELOS:
-        assert f"atlas_forecast_{m}" in _dagbag().dags, m
+    assert not [d for d in _dagbag().dags if d.startswith("atlas_forecast_")]
     # os seis modelos de todos os horizontes num Cloud Run Job, com a espera no triggerer
     treino = dag.get_task("treinar_na_nuvem")
     assert type(treino).__name__ == "CloudRunExecuteJobOperator"
@@ -435,17 +360,16 @@ def test_forecast_argumentos_do_job_de_treino():
     assert com_fonte[-2:] == ["--fonte", "p.d.t"]
 
 
-def test_forecast_executa_o_notebook_nas_dags_de_modelo():
+def test_forecast_sem_treino_dentro_do_airflow():
     inicio = _forecast().get_task("iniciar_execucao")
     assert inicio.python == VENV_ML
     with open(os.path.join(DAGS_FOLDER, "atlas_ingest", "forecast_modelo.py"), encoding="utf-8") as f:
-        fabrica = f.read()
-    assert "run_model_notebook" in fabrica and "run_step" not in fabrica
-    for nome in ["atlas_dengue_forecast_br.py"] + [f"atlas_forecast_{m}.py" for m in FORECAST_MODELOS]:
-        with open(os.path.join(DAGS_FOLDER, nome), encoding="utf-8") as f:
-            fonte = f.read()
-        assert "forecast.pipeline" not in fonte and "atlas-ml forecast" not in fonte, nome
-        assert "run_step" not in fonte, nome
+        modulo = f.read()
+    assert "run_model_notebook" not in modulo and "criar_dag_modelo" not in modulo
+    assert not [n for n in os.listdir(DAGS_FOLDER) if n.startswith("atlas_forecast_")]
+    with open(os.path.join(DAGS_FOLDER, "atlas_dengue_forecast_br.py"), encoding="utf-8") as f:
+        fonte = f.read()
+    assert "run_model_notebook" not in fonte and "run_step" not in fonte
 
 
 def test_forecast_parametros_e_ambiente():

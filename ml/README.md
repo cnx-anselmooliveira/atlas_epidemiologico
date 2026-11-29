@@ -107,7 +107,7 @@ uv run --extra models python notebooks/_ferramentas/verificar_requirements.py   
 
 Detalhes (estrutura, parâmetros, como rodar na mão e como alterar o código comum): [`notebooks/README.md`](notebooks/README.md).
 
-**No Airflow:** o orquestrador `atlas_dengue_forecast_br` treina os seis modelos no Cloud Run com `atlas-ml treinar-todos` (abaixo), com a versão da gold e a do notebook fixas, e depois compara os modelos e exporta ([detalhes](../airflow/README.md#treino-no-cloud-run-orquestrador)). Cada modelo também tem a própria DAG (`atlas_forecast_<modelo>`), disparada à mão, que treina na VPS executando o notebook com `atlas_ml.forecast.notebook.run_model_notebook` (papermill, notebook executado anexado à run).
+**No Airflow:** o orquestrador `atlas_dengue_forecast_br` treina os seis modelos no Cloud Run com `atlas-ml treinar-todos` (abaixo), com a versão da gold e a do notebook fixas, e depois compara os modelos e exporta ([detalhes](../airflow/README.md#treino-no-cloud-run-orquestrador)). Para treinar um modelo isolado, execute o Job à mão (abaixo, "Imagem de treino").
 
 ### Notebook único do pipeline (transitório)
 
