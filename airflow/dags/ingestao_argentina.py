@@ -3,8 +3,10 @@
 Sem agendamento: disparada pela etl_argentina (todo dia às 04h00) ou à mão.
 
     detectar_diferencas ─► baixar[arquivo] ─┐
-                       └─► apagar[arquivo] ─┴─► planejar_carga ─► carga_ano[ano]: carregar ─► validar ─► marcar ─┐
-                                                               └─► remover_da_bronze[ano] ─────────────────────┴─► resumo
+                       └─► apagar[arquivo] ─┴─► planejar_carga ─┐
+        ┌───────────────────────────────────────────────────────┘
+        ├─► carga_ano[ano]: carregar ─► validar ─► marcar ─┐
+        └─► remover_da_bronze[ano] ─────────────────────────┴─► resumo
 
 - detectar_diferencas: lista os arquivos do dataset no CKAN e compara com o landing, uma vez só, sem
   esperar. Novo ou republicado (data de publicação diferente) é baixado; o que saiu da fonte é apagado.
@@ -192,7 +194,7 @@ def resumo() -> dict:
 
 with DAG(
     dag_id="ingestao_argentina",
-    description="Ingestão da Argentina: datos.salud.gob.ar → landing no bucket → bronze (disparada pela etl_argentina).",
+    description="Ingestão da Argentina: datos.salud.gob.ar → landing → bronze (disparada pela etl_argentina).",
     schedule=None,  # só por disparo: etl_argentina (04h00) ou à mão
     start_date=datetime(2026, 11, 1),
     catchup=False,

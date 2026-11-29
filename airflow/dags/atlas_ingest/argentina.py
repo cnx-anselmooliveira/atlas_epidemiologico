@@ -61,6 +61,7 @@ COLUNAS = (
 COLUNAS_INTEIRAS = ("epi_year", "epi_week", "case_count")
 COLUNAS_LINHAGEM = ("recurso_id", "recurso_versao", "arquivo_uri", "carregado_em")
 OBRIGATORIAS = ("province_code", "epi_year", "epi_week", "case_count")
+CODIGO_DESCONHECIDA = "99"  # província de residência desconhecida, como a fonte publica
 
 # Variantes de nome na fonte → coluna padronizada. As chaves estão normalizadas por _chave()
 # (minúsculas, sem acento nem BOM): "año" e "ano" viram a mesma chave.
@@ -77,7 +78,19 @@ VARIANTES = {
     "case_count": ("cantidad", "cantidad_casos"),
 }
 # Artefatos de planilha que não são valor de negócio (mesmas regras da macro clean_spreadsheet_text).
-_VAZIOS = {"", "(en blanco)", "(blank)", "(vazio)", "(vacío)", "(vacio)", "-", "nan", "none"}
+_VAZIOS = {
+    "",
+    "(en blanco)",
+    "(blank)",
+    "(vazio)",
+    "(vacío)",
+    "(vacio)",
+    "-",
+    "nan",
+    "none",
+    "*sin dato*",
+    "sin dato",
+}
 
 
 class OrigemIndisponivel(RuntimeError):
@@ -212,6 +225,37 @@ def _codigo(valor) -> str | None:
     return f"{n:02d}" if n is not None else _texto(valor)
 
 
+# Pares de colunas que a fonte às vezes publica trocados (o número na coluna de texto): o nome e o
+# código da província (Diciembre 2021, o arquivo inteiro) e, em 2020, a partir de certa linha, a
+# semana com o evento e o código com a descrição da faixa etária. (código/número, texto)
+PARES_TROCAVEIS = (
+    ("province_code", "province_name"),
+    ("department_code", "department_name"),
+    ("epi_week", "event_name"),
+    ("age_group_code", "age_group_desc"),
+)
+
+
+def _numerico(valor) -> bool:
+    return _inteiro(valor) is not None
+
+
+def _desfazer_trocas(brutas: dict) -> dict[str, int]:
+    """Desfaz, linha a linha e no lugar, os pares publicados trocados: a coluna que deveria ser
+    número tem texto e a outra tem número. Devolve quantas linhas foram destrocadas por par."""
+    contagem = {}
+    for num, txt in PARES_TROCAVEIS:
+        a, b = brutas[num], brutas[txt]
+        trocar = ~a.map(_numerico) & b.map(_numerico) & a.map(lambda v: _texto(v) is not None)
+        n = int(trocar.sum())
+        if n:
+            a_orig = a[trocar].copy()
+            a[trocar] = b[trocar]
+            b[trocar] = a_orig
+            contagem[f"{num}/{txt}"] = n
+    return contagem
+
+
 def normalizar(df) -> tuple[object, dict]:
     """DataFrame da fonte → (DataFrame no esquema da bronze, relatório).
 
@@ -230,15 +274,23 @@ def normalizar(df) -> tuple[object, dict]:
         raise ValueError(
             f"colunas obrigatórias ausentes: {', '.join(faltando)} (colunas do arquivo: {list(df.columns)})"
         )
+    brutas = {
+        d: (df[o].astype(object) if o else pd.Series([None] * len(df), index=df.index, dtype=object))
+        for d, o in origem_de.items()
+    }
+    trocadas = _desfazer_trocas(brutas)
     saida = pd.DataFrame(index=df.index)
     for destino in COLUNAS:
-        bruto = df[origem_de[destino]] if origem_de[destino] else pd.Series([None] * len(df), index=df.index)
+        bruto = brutas[destino]
         if destino in COLUNAS_INTEIRAS:
             saida[destino] = bruto.map(_inteiro)
         elif destino in ("province_code", "department_code", "age_group_code"):
             saida[destino] = bruto.map(_codigo)
         else:
             saida[destino] = bruto.map(_texto)
+    # província sem dado ("00", "0", "*sin dato*") é a desconhecida da fonte (99)
+    desconhecida = saida["province_code"].isin(["00"]) | saida["province_code"].isna()
+    saida.loc[desconhecida, "province_code"] = CODIGO_DESCONHECIDA
     validas = (
         saida["epi_year"].between(PRIMEIRO_ANO, ULTIMO_ANO_VALIDO)
         & saida["epi_week"].between(1, 53)
@@ -252,6 +304,7 @@ def normalizar(df) -> tuple[object, dict]:
     relatorio = {
         "linhas_lidas": len(df),
         "linhas_descartadas": descartadas,
+        "linhas_com_colunas_trocadas": trocadas,
         "colunas_origem": {k: v for k, v in origem_de.items() if v},
         "sem_coluna": [k for k, v in origem_de.items() if v is None],
     }
@@ -467,6 +520,12 @@ def baixar_para_landing(session, bucket, recurso: dict, timeout: int = 600) -> d
         sorted(totais),
     )
     log.info("%s: colunas da origem → bronze: %s", r.id[:8], rel["colunas_origem"])
+    if rel["linhas_com_colunas_trocadas"]:
+        log.warning(
+            "%s: linhas publicadas com colunas trocadas e destrocadas na carga: %s",
+            r.id[:8],
+            rel["linhas_com_colunas_trocadas"],
+        )
     if rel["sem_coluna"]:
         log.info(
             "%s: colunas sem correspondente neste arquivo (ficam nulas): %s", r.id[:8], rel["sem_coluna"]

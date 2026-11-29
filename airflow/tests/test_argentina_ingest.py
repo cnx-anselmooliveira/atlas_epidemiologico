@@ -63,6 +63,52 @@ def test_artefatos_de_planilha_viram_nulo_e_linhas_invalidas_sao_descartadas():
     assert pd.isna(cordoba["department_code"]) and pd.isna(cordoba["department_name"])
 
 
+CABECALHO_ANTIGO = (
+    "departamento_id,departamento_nombre,provincia_id,provincia_nombre,ano,semanas_epidemiologicas,"
+    "evento_nombre,grupo_edad_id,grupo_edad_desc,cantidad_casos\n"
+)
+
+
+def test_colunas_publicadas_trocadas_sao_destrocadas():
+    import pandas as pd
+
+    conteudo = (
+        CABECALHO_ANTIGO
+        # Diciembre 2021: nome da província na coluna do código e vice-versa
+        + "6648,Presidente Perón,Buenos Aires,6,2021,12,Dengue,7,De 15 a 19 anos,1\n"
+        # 2020, a partir da linha 9.919: semana ↔ evento e código ↔ descrição da faixa etária
+        + "66007,Anta,66,Salta,2020,Dengue,4,De 10 a 14 anos,5,3\n"
+        # linha normal, que não pode ser mexida
+        + "14014,Capital,14,Córdoba,2020,10,Dengue,8,De 25 a 34 anos,2\n"
+    ).encode()
+    norm, rel, _ = _norm(conteudo)
+    assert rel["linhas_descartadas"] == 0 and int(norm["case_count"].sum()) == 6
+    assert rel["linhas_com_colunas_trocadas"] == {
+        "province_code/province_name": 1,
+        "epi_week/event_name": 1,
+        "age_group_code/age_group_desc": 1,
+    }
+    ba, anta, cordoba = norm.to_dict("records")
+    assert ba["province_code"] == "06" and ba["province_name"] == "Buenos Aires"
+    assert anta["epi_week"] == 4 and anta["event_name"] == "Dengue"
+    assert anta["age_group_code"] == "05" and anta["age_group_desc"] == "De 10 a 14 anos"
+    assert (
+        cordoba["epi_week"] == 10
+        and cordoba["age_group_code"] == "08"
+        and not pd.isna(cordoba["province_name"])
+    )
+
+
+def test_provincia_sem_dado_vira_a_desconhecida():
+    conteudo = (
+        CABECALHO_ANTIGO
+        + "00,*sin dato*,0,*sin dato*,2020,10,Dengue,8,De 25 a 34 anos,1\n"
+        + "00,(en blanco),00,(en blanco),2020,6,Dengue,-,Sin Especificar,1\n"
+    ).encode()
+    norm, rel, _ = _norm(conteudo)
+    assert norm["province_code"].tolist() == ["99", "99"] and rel["linhas_descartadas"] == 0
+
+
 def test_ano_com_n_e_bom_no_cabecalho():
     assert ar._chave("﻿Año ") == "ano" and ar._chave('"anio_min"') == "anio_min"
 
