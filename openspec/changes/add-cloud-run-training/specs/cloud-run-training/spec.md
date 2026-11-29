@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Treinar os modelos de previsão de dengue fora da VPS, num Cloud Run Job disparado pelas DAGs de modelo do Airflow, com o container gravando a run e o modelo direto no MLflow do ambiente.
+Treinar os modelos de previsão de dengue fora da VPS, num Cloud Run Job disparado pelo orquestrador do Airflow, com o container executando os notebooks dos modelos, gravando as runs e os modelos direto no MLflow do ambiente e guardando os notebooks executados no bucket.
 
 ## ADDED Requirements
 
@@ -32,6 +32,27 @@ A imagem SHALL treinar um modelo num horizonte com um único comando, com os mes
 - **WHEN** o comando recebe um modelo fora dos seis
 - **THEN** ele falha antes de acessar o BigQuery ou o MLflow, listando os modelos válidos
 
+### Requirement: Treino de todos os modelos numa execução
+A imagem SHALL treinar, com um único comando, os seis modelos nos horizontes pedidos: em cada horizonte, os cinco modelos de base e, por último, o ensemble com as runs de CatBoost, SVR e LSTM daquela execução e horizonte. Num Job com várias tarefas, cada tarefa SHALL treinar um horizonte.
+
+#### Scenario: Execução completa
+- **WHEN** o Job roda com quatro tarefas para os horizontes 1 a 4
+- **THEN** cada tarefa treina os seis modelos de um horizonte, e o MLflow tem 24 runs com o mesmo `atlas.pipeline_run`
+
+### Requirement: Falha de um modelo no treino de todos
+No treino de todos os modelos, a falha de um modelo SHALL NOT impedir os demais, e o ensemble SHALL ser pulado só sem nenhuma base concluída. O comando SHALL sair com código diferente de 0 se algum treino não concluiu e SHALL imprimir um resumo com o estado e o tempo de cada treino.
+
+#### Scenario: Um modelo falha
+- **WHEN** o SVR do horizonte 2 falha
+- **THEN** os outros modelos do horizonte 2 treinam, o ensemble usa as bases que concluíram, e a tarefa termina com falha listando o SVR h2
+
+### Requirement: Notebooks executados guardados no bucket
+Cada notebook executado no Cloud Run SHALL ser guardado, além do artefato da run no MLflow, num caminho previsível do bucket por execução: `<prefixo do ambiente>/<pipeline_run>/h<horizonte>/<modelo>.ipynb`, com um resumo por horizonte. O notebook de um treino que falhou SHALL ser guardado também, até a célula do erro. A identidade do treino SHALL poder criar objetos no bucket, mas não ler, sobrescrever nem apagar.
+
+#### Scenario: Execução do orquestrador
+- **WHEN** o orquestrador de hml termina o treino de uma execução
+- **THEN** o bucket tem um notebook por modelo e horizonte e um `resumo.json` por horizonte sob o prefixo de hml e o `run_id` da execução
+
 ### Requirement: Notebook da versão pedida
 O container SHALL executar o notebook do modelo na versão dos notebooks recebida (o commit do repositório), e não a cópia da imagem. Sem versão (`local`), SHALL usar a cópia da imagem. Se não conseguir obter a versão pedida, SHALL falhar sem treinar.
 
@@ -43,64 +64,42 @@ O container SHALL executar o notebook do modelo na versão dos notebooks recebid
 - **WHEN** a versão recebida não existe no repositório
 - **THEN** o container falha antes de treinar, informando a versão que não encontrou
 
-### Requirement: Jobs por ambiente e classe de recurso
-Cada ambiente com treino na nuvem SHALL ter dois Cloud Run Jobs, um leve e um pesado. Os modelos pesados (LSTM, bayesiano e Chronos) SHALL usar o Job pesado, e os demais, o leve. Os Jobs SHALL rodar com uma identidade própria do ambiente, sem arquivo de chave, e SHALL receber as credenciais do MLflow de um cofre de segredos, nunca da imagem nem do repositório.
-
-#### Scenario: Treino do LSTM em hml
-- **WHEN** a DAG do LSTM de hml treina o horizonte 2 na nuvem
-- **THEN** a execução acontece no Job pesado de hml, com a identidade de treino de hml
+### Requirement: Job de treino por ambiente
+Cada ambiente com treino na nuvem SHALL ter um Cloud Run Job de treino, na região dos dados, com uma identidade própria do ambiente, sem arquivo de chave, que lê só a gold do ambiente. O Job SHALL receber as credenciais do MLflow de um cofre de segredos, nunca da imagem nem do repositório, e SHALL ter tempo máximo por tarefa e nenhuma nova tentativa própria.
 
 #### Scenario: Ambientes isolados
-- **WHEN** o Job de hml tenta gravar na gold ou no dataset de previsões de prod
+- **WHEN** o Job de hml tenta ler a gold ou gravar no dataset de previsões de prod
 - **THEN** a identidade de hml não tem permissão para isso
 
-### Requirement: Executor do treino selecionável
-O Airflow SHALL escolher, por variável do ambiente, onde as DAGs de modelo treinam: `local` (no próprio Airflow, como antes) ou `cloudrun`. O padrão SHALL ser `local`. Trocar o executor SHALL NOT mudar os parâmetros, as tags das runs nem o contrato com o orquestrador, a comparação e a exportação.
+### Requirement: Orquestrador treina no Cloud Run
+O orquestrador da previsão SHALL treinar os seis modelos disparando o Job de treino do ambiente uma vez por execução, com uma tarefa por horizonte, a versão dos notebooks do git-sync e a versão da gold fixadas no início, e SHALL esperar o fim sem ocupar vaga de worker. Depois, com o treino concluído ou com falha parcial, SHALL comparar os modelos de cada horizonte e exportar como antes. O orquestrador SHALL NOT disparar as DAGs de modelo.
 
-#### Scenario: Dev sem GCP de treino
-- **WHEN** o Airflow sobe sem a variável do executor
-- **THEN** as DAGs de modelo treinam localmente, como antes desta mudança
+#### Scenario: Execução completa em hml
+- **WHEN** o orquestrador de hml roda com os padrões
+- **THEN** o Job executa com quatro tarefas, as runs têm o `run_id` do orquestrador como `atlas.pipeline_run`, há uma run `compare` por horizonte e a exportação é disparada
 
-#### Scenario: Troca de executor em hml
-- **WHEN** hml passa de `local` para `cloudrun` e o orquestrador roda
-- **THEN** as runs têm as mesmas tags de antes, e o ensemble, a comparação e a exportação funcionam sem mudança
-
-### Requirement: Disparo e espera pela DAG de modelo
-Com o executor `cloudrun`, cada horizonte da DAG de modelo SHALL executar o Job da classe do modelo com os parâmetros do horizonte e SHALL esperar o fim da execução sem ocupar vaga de worker. Uma execução com falha ou acima do tempo máximo de treino SHALL falhar o horizonte, sem parar os outros.
-
-#### Scenario: Execução na nuvem falha
-- **WHEN** a execução do Cloud Run do horizonte 3 do CatBoost termina com falha
-- **THEN** o horizonte 3 falha com o identificador da execução e o link dos logs, os outros horizontes seguem, e a run da DAG termina com falha
+#### Scenario: Reinício do Airflow durante o treino
+- **WHEN** o Airflow reinicia enquanto o Job está rodando
+- **THEN** o treino continua no Cloud Run, e a tarefa de espera é retomada sem disparar o Job de novo
 
 #### Scenario: Espera longa
-- **WHEN** um treino pesado leva 2 h no Cloud Run
+- **WHEN** o treino leva mais de uma hora no Cloud Run
 - **THEN** durante a espera a tarefa fica adiada e não ocupa vaga de execução do Airflow
 
-### Requirement: Resultado do treino visível no Airflow
-Depois de cada execução na nuvem concluída, a DAG de modelo SHALL localizar no MLflow a run criada (pelo `pipeline_run`, modelo e horizonte) e SHALL mostrar no log o `run_id`, a versão registrada e as métricas de teste, como no treino local. Sem run concluída, o horizonte SHALL falhar.
+### Requirement: Treino local preservado nas DAGs de modelo
+As DAGs de modelo SHALL continuar disponíveis para disparo manual, treinando na VPS como antes desta mudança, para depuração e como alternativa se o Cloud Run estiver indisponível.
 
-#### Scenario: Run encontrada
-- **WHEN** a execução do SVR no horizonte 1 termina com sucesso
-- **THEN** o log da DAG mostra o `run_id` e as métricas de teste dessa run
-
-#### Scenario: Execução sem run
-- **WHEN** a execução termina com sucesso mas não há run `FINISHED` daquele modelo, horizonte e `pipeline_run`
-- **THEN** o horizonte falha dizendo que o treino na nuvem não registrou a run
-
-### Requirement: Concorrência e custo limitados
-Os treinos na nuvem de um ambiente SHALL ter um limite de execuções simultâneas definido no Airflow, que conte também as tarefas adiadas. Cada execução SHALL ter tempo máximo igual ao do treino local e nenhuma nova tentativa própria do Cloud Run: as novas tentativas ficam com o Airflow.
-
-#### Scenario: Orquestrador completo
-- **WHEN** o orquestrador dispara as cinco DAGs de base com quatro horizontes cada
-- **THEN** o número de execuções simultâneas no Cloud Run não passa do limite do ambiente
+#### Scenario: Depuração de um modelo
+- **WHEN** a DAG do SVR é disparada à mão com `horizons=[1]`
+- **THEN** o treino roda no Airflow da VPS e registra a run no MLflow, sem comparar nem exportar
 
 ### Requirement: Imagem dos Jobs atualizada pelo CI
-Depois de publicar a imagem de treino de um ambiente, o CI SHALL apontar os Jobs desse ambiente para ela, autenticando-se no GCP sem chave guardada no GitHub. O deploy de `hml` SHALL NOT alterar os Jobs de prod.
+Depois de publicar a imagem de treino de um ambiente, o CI SHALL apontar o Job desse ambiente para ela, fixada pelo digest, autenticando-se no GCP sem chave guardada no GitHub. O deploy de `hml` SHALL NOT alterar o Job de prod.
 
 #### Scenario: Publicação em hml
 - **WHEN** a imagem `ml-train:hml` é publicada
-- **THEN** os dois Jobs de hml passam a usar essa imagem, e os de prod continuam com a anterior
+- **THEN** o Job de hml passa a usar essa imagem pelo digest, e o de prod continua com a anterior
 
 #### Scenario: Sem configuração do GCP no Environment
 - **WHEN** o Environment do GitHub não tem os dados de acesso ao GCP
-- **THEN** a imagem é publicada, e o job de deploy avisa que os Jobs não foram atualizados, sem falhar a publicação
+- **THEN** a imagem é publicada, e o job de deploy avisa que o Job não foi atualizado, sem falhar a publicação

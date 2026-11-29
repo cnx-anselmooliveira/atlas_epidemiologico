@@ -6,7 +6,13 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Não lançado]
 
+### Mudado
+- **Ingestão do SINAN sem espera:** a `ingestao_sinan_brasil` verifica o OpenDataSUS uma vez; sem dados novos, termina com sucesso sem carregar nada e tenta de novo no dia seguinte (sai o parâmetro `janela_horas`).
+- **Jupyter de hml:** a cada início, repõe os notebooks que faltam no volume de trabalho, virgens e na versão da imagem, sem sobrescrever o que existe.
+- **Memória da VPS de hml:** MLflow sem o executor de jobs do MLflow 3.x (de ~2 GB para ~0,5 GB) e `ATLAS_THREADS=1` no Airflow.
+
 ### Adicionado
+- **Treino no Cloud Run:** a `atlas_dengue_forecast_br` treina os seis modelos no Cloud Run Job `atlas-treino-<amb>-tudo` (uma tarefa por horizonte, comando `atlas-ml treinar-todos`), em vez de disparar as DAGs de modelo, que ficam para treino manual na VPS. Imagem nova `atlas-epidemiologia-ml-train`, atualizada no Job pelo CI (WIF, sem chave). Cada notebook executado vai para `gs://ppgcc-bucket/forecast/notebooks/<amb>/`. O MLflow ganha lista de origens própria (aberto com login) e um usuário de treino por ambiente. Scripts `platform/gcp/treino-cloudrun.sh` e `ci-wif.sh`; guia em `deploy/README.md`.
 - **Uma DAG por modelo de previsão** (`atlas_forecast_baseline_bayes`, `_chronos`, `_catboost`, `_svr`, `_lstm` e `_ensemble`): cada modelo treina e registra sozinho, sem rodar os outros. A `atlas_dengue_forecast_br` vira o orquestrador do processo completo (dispara as seis, compara e exporta), com o mesmo `dag_id` e os mesmos parâmetros.
 - **Via rápida do CI:** PR só de DAGs, notebooks, docs ou OpenSpec pula o build das imagens, o e2e, o frontend, o backend e os testes do pacote `ml`; os testes das DAGs rodam na imagem `:hml` publicada. `platform/ci/testar-dags.sh` roda os mesmos testes localmente, em menos de 1 minuto. Notebooks deixam de disparar o build das imagens `ml` e `ml-notebook`.
 - **Esteira de imagens para hml:** publicação no DockerHub de `airflow`, `mlflow` e `ml` (além de `frontend` e `backend`), disparo manual, verificação de secrets antes dos testes e deploy no Portainer por GitHub Environment (`hml` e `prod`). Passo a passo em `deploy/README.md`.

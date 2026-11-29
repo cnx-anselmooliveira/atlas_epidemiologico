@@ -107,7 +107,7 @@ uv run --extra models python notebooks/_ferramentas/verificar_requirements.py   
 
 Detalhes (estrutura, parâmetros, como rodar na mão e como alterar o código comum): [`notebooks/README.md`](notebooks/README.md).
 
-**No Airflow:** cada modelo tem a própria DAG (`atlas_forecast_<modelo>`), em que cada horizonte executa o notebook do modelo com `atlas_ml.forecast.notebook.run_model_notebook` (papermill, resultado em `result.json` por tarefa, notebook executado anexado à run). Dá para treinar um modelo sozinho, sem rodar os outros. O orquestrador `atlas_dengue_forecast_br` dispara as seis com a versão da gold e a do notebook fixas e faz a comparação dos modelos, que é código dele ([detalhes](../airflow/README.md#dags-de-previsão-uma-por-modelo)).
+**No Airflow:** o orquestrador `atlas_dengue_forecast_br` treina os seis modelos no Cloud Run com `atlas-ml treinar-todos` (abaixo), com a versão da gold e a do notebook fixas, e depois compara os modelos e exporta ([detalhes](../airflow/README.md#treino-no-cloud-run-orquestrador)). Cada modelo também tem a própria DAG (`atlas_forecast_<modelo>`), disparada à mão, que treina na VPS executando o notebook com `atlas_ml.forecast.notebook.run_model_notebook` (papermill, notebook executado anexado à run).
 
 ### Notebook único do pipeline (transitório)
 
@@ -177,7 +177,7 @@ run = run_step(
 5. **Previsões:** de validação e teste, com corte em 0. Para CatBoost, SVR e LSTM, também as previsões out-of-fold (3 blocos rolling origin de 52 semanas).
 6. **Registro:** métricas por UF e médias (NRMSE, MAE, RMSE, R², cobertura do intervalo), artefatos `predictions.parquet`, `metrics_by_uf.csv` e `oof_predictions.parquet`, e o modelo como `atlas-br-<modelo>-h<H>` com o sufixo do ambiente: `_dev` em dev (alias `@dev` automático), `_hml` em hml e sem sufixo em prod. Assim os três ambientes podem dividir um MLflow sem misturar versões; a exportação e a decisão de treino da `etl_brasil` usam o mesmo nome.
 
-Todas as runs ficam no experimento `atlas/dengue-forecast-br`, com as tags `atlas.pipeline_run`, `atlas.dataset_run` e `atlas.model_family`. Pelo Airflow, o orquestrador `atlas_dengue_forecast_br` dispara uma DAG por modelo (`atlas_forecast_<modelo>`), compara e exporta.
+Todas as runs ficam no experimento `atlas/dengue-forecast-br`, com as tags `atlas.pipeline_run`, `atlas.dataset_run` e `atlas.model_family`. Pelo Airflow, o orquestrador `atlas_dengue_forecast_br` treina os seis modelos no Cloud Run, compara e exporta.
 
 ## Imagem
 
@@ -187,6 +187,31 @@ docker run --rm -e MLFLOW_TRACKING_URI=http://host.docker.internal:5000 atlas-ep
 ```
 
 A imagem roda como usuário `atlas` (uid 1000), não contém credenciais e recebe `ATLAS_GIT_SHA` e `ATLAS_IMAGE_TAG` como build args no CI. Para incluir os modelos de previsão, use `--build-arg ATLAS_ML_EXTRAS=models`. A imagem do Airflow e o Jupyter do compose já os incluem.
+
+### Imagem de treino (`ml-train`, Cloud Run)
+
+O alvo `train` (`atlas-epidemiologia-ml-train`) tem os seis modelos e o papermill, sem Jupyter, com `ENTRYPOINT ["atlas-ml"]`. É a imagem do Cloud Run Job `atlas-treino-<amb>-tudo` ([guia](../deploy/README.md#treino-no-cloud-run)). O build usa BuildKit:
+
+```sh
+DOCKER_BUILDKIT=1 docker build --target train --build-arg ATLAS_ML_EXTRAS=models \
+  --build-arg ATLAS_GIT_SHA=$(git rev-parse HEAD) -t atlas-epidemiologia-ml-train:local ml/
+```
+
+Dois comandos:
+
+- **`atlas-ml treinar-modelo`:** um modelo num horizonte (`--modelo`, `--horizonte`, `--pipeline-run`, `--janela`, `--semente`, `--data-version`, `--notebook-sha`, `--fonte` e, no ensemble, `--base-runs` em JSON). A última linha é `ATLAS_RESULT=<json>` com a run, a versão registrada e as métricas.
+- **`atlas-ml treinar-todos`:** os seis modelos nos horizontes pedidos (`--horizontes 1,2,3,4`, `--modelos`, as mesmas opções de versão e `--saida-gcs`). Em cada horizonte, os modelos rodam em sequência e o ensemble por último, com as runs de CatBoost, SVR e LSTM desta execução; a falha de um não para os outros, e o código de saída é 1 se algum falhou. Num Job com várias tarefas, cada tarefa treina o horizonte da sua posição (`CLOUD_RUN_TASK_INDEX`). Cada notebook executado vai para `<saida-gcs>/<pipeline_run>/h<h>/<modelo>.ipynb`, com um `resumo.json` por horizonte.
+
+**Notebooks:** com `--notebook-sha <commit>`, o comando baixa os notebooks desse commit do repositório público (`ATLAS_REPO`, padrão `cnx-anselmooliveira/atlas_epidemiologico`); com `local` (padrão), usa a cópia da imagem. Um commit inexistente falha antes de treinar.
+
+**Variáveis:** `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME` e `MLFLOW_TRACKING_PASSWORD` (no Cloud Run, o usuário `treino-cloudrun-<amb>` pelo Secret Manager), `ATLAS_ENV`, `GCP_PROJECT`, `ATLAS_REPO`, `ATLAS_THREADS` (o número de vCPU) e `ATLAS_NOTEBOOKS_GCS` (padrão do `--saida-gcs`). O BigQuery e o bucket usam a credencial padrão do ambiente (a SA do Job, sem chave).
+
+Rodar no Cloud Run à mão (o `^;^` troca o separador do `gcloud`, porque a lista de modelos tem vírgula):
+
+```sh
+gcloud run jobs execute atlas-treino-hml-tudo --region us-central1 --tasks 1 \
+  --args="^;^treinar-todos;--pipeline-run;teste-manual;--horizontes;1;--modelos;chronos,catboost"
+```
 
 ## Testes
 

@@ -34,6 +34,7 @@ Todas saem de `anselmomendes/atlas-epidemiologia-<imagem>`; os repositórios sã
 | `mlflow` | `mlflow.yml` | `infra/mlflow/**` | servidor MLflow |
 | `ml` (alvo `runtime`) | `ml.yml` | `ml/**` | treino avulso em container |
 | `ml-notebook` (alvo `notebook`) | `ml.yml` | `ml/**` | Jupyter de exploração (mesmas versões do Airflow) |
+| `ml-train` (alvo `train`) | `ml.yml` | `ml/**` (exceto notebooks) | treino dos modelos no Cloud Run (Job `atlas-treino-<amb>-tudo`); o job `deploy-train` aponta o Job para a imagem nova pelo digest |
 
 Não são publicadas: `postgres` e `redis` (imagens oficiais). A `ml-notebook` deixou de ser só de desenvolvimento: é a imagem do Jupyter do stack de hml.
 
@@ -181,11 +182,54 @@ Publique a imagem (`ml.yml` em `hml` gera `atlas-epidemiologia-ml-notebook:hml`)
 - **Senha:** gere outro hash (passo 2), troque `JUPYTER_PASSWORD_HASH` no Portainer e no `.env.hml` e redeploy.
 - **Desligar:** `JUPYTER_REPLICAS=0` e redeploy; os outros serviços não mudam. Para remover de vez, apague o registro DNS e os volumes `jupyter_work` e `jupyter_hf_cache`.
 
+## Treino no Cloud Run
+
+O orquestrador `atlas_dengue_forecast_br` treina os seis modelos fora da VPS, no Cloud Run Job `atlas-treino-<amb>-tudo` (projeto `ppgcc-dengue-project`, região `us-central1`, a dos datasets): uma tarefa por horizonte, 4 vCPU / 16 GiB, até 4 h por tarefa, cerca de 70 min e US$ 2 por execução completa (medido em 28/11/2026). Cada notebook executado vai para `gs://ppgcc-bucket/forecast/notebooks/<amb>/<run_id>/h<h>/<modelo>.ipynb`, além do artefato da run no MLflow. Detalhes do grafo em `airflow/README.md`.
+
+**Identidades (nenhuma chave nova):**
+
+| Quem | O que pode |
+|---|---|
+| `atlas-treino-<amb>@` (o Job) | consultar o BigQuery, ler a gold do ambiente, criar objetos no bucket (sem ler, sobrescrever nem apagar), ler os dois secrets do MLflow |
+| a SA do `training_sa` (Airflow) | executar o Job com argumentos (`run.developer` no Job), ler o estado das execuções (`run.viewer`) e agir como a SA do Job |
+| `atlas-ci-deploy@` (CI, por WIF) | atualizar a imagem do Job (`run.developer` no Job) |
+
+**MLflow:** o Job grava com o usuário `treino-cloudrun-<amb>` (permissão `EDIT` só na previsão do ambiente), nunca com o admin. O MLflow aceita qualquer origem com login; a lista de IPs do Airflow não muda ([detalhes](../infra/mlflow/README.md#acesso-pela-internet)).
+
+### Configurar um ambiente (uma vez, com `gcloud`)
+
+1. **`gcloud`:** instale o Google Cloud SDK e autentique com uma conta dona do projeto: `gcloud auth login` e `gcloud config set project ppgcc-dengue-project`.
+2. **Região:** `bq show --format=prettyjson ppgcc-dengue-project:gold_<amb>` mostra a `location` dos dados; para `US`, use `us-central1` (`CLOUD_RUN_REGION`).
+3. **Recursos do GCP:** `platform/gcp/treino-cloudrun.sh <amb> --dry-run` mostra os comandos; sem `--dry-run`, aplica: APIs, Artifact Registry (`atlas` e o espelho `dockerhub`), SA do Job e IAM, secrets (vazios), o Job e as permissões da SA do Airflow. Pode rodar de novo a qualquer momento.
+4. **Usuário do MLflow e secrets:**
+   ```sh
+   SENHA="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+   MLFLOW_TRACKING_URI=https://<MLFLOW_HOST> MLFLOW_ADMIN_USERNAME=... MLFLOW_ADMIN_PASSWORD=... \
+     TREINO_SENHA="$SENHA" python infra/mlflow/usuario_treino.py <amb>
+   printf %s "treino-cloudrun-<amb>" | gcloud secrets versions add atlas-<amb>-mlflow-treino-usuario --data-file=-
+   printf %s "$SENHA" | gcloud secrets versions add atlas-<amb>-mlflow-treino-senha --data-file=-
+   unset SENHA
+   ```
+5. **Primeira imagem:** o Job precisa de uma imagem antes do primeiro deploy pelo CI. Publique a `ml-train` (`ml.yml` › Run workflow na branch do ambiente) e rode `platform/gcp/treino-cloudrun.sh <amb> --imagem us-central1-docker.pkg.dev/ppgcc-dengue-project/dockerhub/anselmomendes/atlas-epidemiologia-ml-train:<amb>`.
+6. **CI sem chave (WIF):** `platform/gcp/ci-wif.sh` cria o pool e o provider do GitHub (só este repositório) e a SA `atlas-ci-deploy`, e imprime três valores. Cadastre-os como **Variables** do Environment do ambiente no GitHub (Settings › Environments › `hml`/`prod`): `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA` e `CLOUD_RUN_REGION`. Sem elas, o job `deploy-train` do `ml.yml` só avisa e a imagem é publicada assim mesmo.
+7. **Orçamento:** em Faturamento › Orçamentos e alertas, crie um orçamento mensal para o projeto com alertas por e-mail (por exemplo, a 50%, 90% e 100%).
+
+### Conferir e operar
+
+- **Job:** `gcloud run jobs describe atlas-treino-<amb>-tudo --region us-central1` (imagem, SA, secrets, recursos).
+- **Execução à mão** (um ou mais modelos, sem passar pelo Airflow; o `^;^` troca o separador porque a lista de modelos tem vírgula):
+  ```sh
+  gcloud run jobs execute atlas-treino-<amb>-tudo --region us-central1 --tasks 1 \
+    --args="^;^treinar-todos;--pipeline-run;teste-manual;--horizontes;1;--modelos;chronos,catboost"
+  ```
+- **Logs:** a tarefa `treinar_na_nuvem` do Airflow traz o link da execução e dos logs; no Cloud Logging, filtre por `resource.labels.job_name="atlas-treino-<amb>-tudo"`. A linha `=== fim` de cada tarefa resume o estado e o tempo de cada modelo.
+- **Se o Cloud Run estiver fora:** dispare as DAGs `atlas_forecast_<modelo>` à mão (treino na VPS, um modelo por vez) e depois a comparação e a exportação pelo orquestrador de uma execução nova.
+
 ## Fluxo diário do Brasil (etl_brasil)
 
 - **Quando:** todo dia às **03h00 de Brasília**, só em hml e prod (`ATLAS_ENV`). Em dev a DAG `etl_brasil` roda só à mão.
-- **O que faz:** ingestão do SINAN (`ingestao_sinan_brasil`, espera até 3 h por dados novos) → dbt (`dbt_brasil`, só se a bronze mudou) → treino dos 6 modelos com a base inteira (`atlas_dengue_forecast_br`, só se a gold mudou desde os modelos vigentes) → exportação para o BigQuery. Na maioria dos dias não há dado novo e o fluxo termina em minutos.
-- **Recursos na VPS:** o treino roda dentro do scheduler, limitado a 3 CPUs e 3,5 GB no stack; o pool `atlas_treino` (criado pelo `airflow-init`) deixa um treino pesado por vez (LSTM, Bayesiano ou Chronos), com `ATLAS_THREADS=1` e até 3 h por treino. O MLflow roda com 1 worker (`MLFLOW_WORKERS`) e sem o executor de jobs do MLflow 3.x (`MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false`), que sozinho ocupava ~2 GB. Em 28/11/2026, com `ATLAS_THREADS=2` e o executor ligado, o treino do SVR causou OOM global no nó (sem swap) e derrubou o stack. Medição de 18/11/2026: o nó usava ~5,7 GB sem treino, ~2 GB deles de outros stacks.
+- **O que faz:** ingestão do SINAN (`ingestao_sinan_brasil`, verifica uma vez; sem dados novos, termina sem carregar nada) → dbt (`dbt_brasil`, só se a bronze mudou) → treino dos 6 modelos com a base inteira no Cloud Run (`atlas_dengue_forecast_br`, só se a gold mudou desde os modelos vigentes) → exportação para o BigQuery. Na maioria dos dias não há dado novo e o fluxo termina em minutos.
+- **Recursos na VPS:** o processo completo treina no Cloud Run ([Treino no Cloud Run](#treino-no-cloud-run)). As DAGs `atlas_forecast_<modelo>`, disparadas à mão, ainda treinam dentro do scheduler, limitado a 3 CPUs e 3,5 GB no stack; o pool `atlas_treino` (criado pelo `airflow-init`) deixa um treino pesado por vez (LSTM, Bayesiano ou Chronos), com `ATLAS_THREADS=1` e até 3 h por treino. O MLflow roda com 1 worker (`MLFLOW_WORKERS`) e sem o executor de jobs do MLflow 3.x (`MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false`), que sozinho ocupava ~2 GB. Em 28/11/2026, com `ATLAS_THREADS=2` e o executor ligado, o treino do SVR causou OOM global no nó (sem swap) e derrubou o stack. Medição de 18/11/2026: o nó usava ~5,7 GB sem treino, ~2 GB deles de outros stacks.
 - **Primeira execução (base inteira):** no Airflow, dispare `etl_brasil` com `{"forcar_treino": true}`. Acompanhe em Grid: as três etapas em sequência; o treino leva horas. No MLflow do ambiente aparecem 24 runs (6 modelos × 4 horizontes) com `atlas.data_version` da gold completa; depois da exportação, o site mostra as 27 UFs. Durante o treino, confira a memória do nó (por exemplo, `docker stats --no-stream`) e se o site e a API seguem respondendo.
 - **Forçar:** `{"forcar_dbt": true}` refaz a modelagem; `{"forcar_treino": true}` treina mesmo sem gold nova. Cada DAG também pode ser disparada sozinha.
 
