@@ -21,8 +21,8 @@ onde o site lê.
   `ATLAS_NOTEBOOKS_GCS/<run_id>/h<horizonte>/<modelo>.ipynb`, com um `resumo.json` por horizonte.
 - comparar[h]: junta as runs do horizonte nesta execução (tag atlas.pipeline_run) e registra a run
   `compare`, listando os modelos que faltaram. É código desta DAG, não notebook.
-- promover: em hml, move o alias @hml para as versões desta execução (a exportação publica o alias);
-  em dev o @dev vem do registro e em prod a promoção é manual (atlas-ml promote --to prod).
+- promover: em hml e em prod, move o alias do ambiente (@hml, @prod) para as versões desta execução
+  (a exportação publica o alias); em dev o @dev vem do registro.
 - algum_resultado / exportar: a exportação só é disparada se algum horizonte teve modelo comparado;
   sem nenhum, a execução termina com falha.
 - Não há treino dentro do Airflow: as DAGs atlas_forecast_<modelo> foram removidas. Um modelo isolado
@@ -197,8 +197,13 @@ def pedido_do_treino(cfg: dict, horizontes: list[int], inicio: dict) -> dict:
 # ---------------------------------------------------------------------------------------
 # 2) Comparação dos modelos de um horizonte
 # ---------------------------------------------------------------------------------------
+# um horizonte por vez: cada instância sobe o Python do ML (~0,5 GB) e hml e prod dividem a VPS
 @task.external_python(
-    python="/opt/atlas-ml/bin/python", expect_airflow=False, retries=0, trigger_rule="all_done"
+    python="/opt/atlas-ml/bin/python",
+    expect_airflow=False,
+    retries=0,
+    trigger_rule="all_done",
+    max_active_tis_per_dagrun=1,
 )
 def comparar(horizon, pipeline_run, _depende_de=None):
     """Compara as runs de um horizonte nesta execução e registra a run `compare`.
@@ -316,43 +321,56 @@ def comparar(horizon, pipeline_run, _depende_de=None):
 
 @task.external_python(python="/opt/atlas-ml/bin/python", expect_airflow=False, retries=1)
 def promover(pipeline_run, ambiente, _depende_de=None) -> dict:
-    """Em hml, move o alias @hml para as versões registradas por esta execução (as que a exportação
-    publica). Em dev o alias @dev já é posto no registro; em prod a promoção continua manual
-    (`atlas-ml promote --to prod`), depois de revisar hml. A regra de ordem do registry vale aqui
-    também: só versão treinada em hml vai para @hml. Corpo autocontido (roda no venv do atlas_ml)."""
+    """Move o alias do ambiente (@hml em hml, @prod em prod) para as versões registradas por esta
+    execução, que a exportação publica. Em dev o alias @dev já é posto no registro.
+
+    Cada stack tem o próprio MLflow, então em prod a versão nunca passou por @hml naquele servidor: a
+    garantia de revisão vem do código (só chega à main o que passou por hml, com PR, CI e tag aprovada).
+    A regra aqui é a versão ter sido treinada no próprio ambiente (tag atlas.env da run). Em hml vale a
+    função do registry; em prod, a mesma marcação (alias e tags atlas.prod_at/by), sem a exigência de
+    @hml. Decisão do usuário em 29/11/2026. Corpo autocontido (roda no venv do atlas_ml)."""
     import os
+    from datetime import UTC, datetime
 
     import mlflow
     from mlflow import MlflowClient
 
     from atlas_ml.registry import promote
 
-    if ambiente != "hml":
-        print(
-            f"ambiente {ambiente}: sem promoção automática (dev usa @dev no registro; prod é manual)",
-            flush=True,
-        )
+    if ambiente not in ("hml", "prod"):
+        print(f"ambiente {ambiente}: sem promoção (dev usa @dev no registro)", flush=True)
         return {"promovidas": 0}
     mlflow.set_tracking_uri(os.environ["MLFLOW_TRACKING_URI"])
     c = MlflowClient()
     experimento = os.environ.get("ATLAS_FORECAST_EXPERIMENT", "dengue-forecast-br")
     exp = c.get_experiment_by_name(f"atlas/{experimento}")
     filtro = f"tags.`atlas.pipeline_run` = '{pipeline_run}' and attributes.status = 'FINISHED'"
+    ator = f"orquestrador {pipeline_run}"
     promovidas, mantidas = [], []
     for run in c.search_runs([exp.experiment_id], filtro, max_results=500):
         if not run.data.tags.get("atlas.forecast_model"):
             continue  # run compare: não registra modelo
+        treinada_em = run.data.tags.get("atlas.env")
+        if treinada_em != ambiente:
+            raise ValueError(f"run {run.info.run_id} foi treinada em {treinada_em!r}, não em {ambiente!r}")
         for mv in c.search_model_versions(f"run_id = '{run.info.run_id}'"):
-            aliases = c.get_registered_model(mv.name).aliases or {}
-            antes = aliases.get("hml")
+            antes = (c.get_registered_model(mv.name).aliases or {}).get(ambiente)
             if str(antes) == str(mv.version):
                 mantidas.append(mv.name)
                 continue
-            promote(mv.name, mv.version, "hml", actor=f"orquestrador {pipeline_run}", client=c)
+            if ambiente == "hml":
+                promote(mv.name, mv.version, "hml", actor=ator, client=c)
+            else:
+                agora = datetime.now(UTC).isoformat(timespec="seconds")
+                c.set_registered_model_alias(mv.name, "prod", mv.version)
+                c.set_model_version_tag(mv.name, mv.version, "atlas.prod_at", agora)
+                c.set_model_version_tag(mv.name, mv.version, "atlas.prod_by", ator)
             promovidas.append(f"{mv.name}: v{antes or '-'} → v{mv.version}")
     for linha in promovidas:
-        print(f"@hml {linha}", flush=True)
-    print(f"{len(promovidas)} versão(ões) promovida(s) para @hml; {len(mantidas)} já estavam", flush=True)
+        print(f"@{ambiente} {linha}", flush=True)
+    print(
+        f"{len(promovidas)} versão(ões) promovida(s) para @{ambiente}; {len(mantidas)} já estavam", flush=True
+    )
     return {"promovidas": len(promovidas)}
 
 
