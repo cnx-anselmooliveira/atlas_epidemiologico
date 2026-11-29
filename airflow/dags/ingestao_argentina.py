@@ -194,7 +194,7 @@ def resumo() -> dict:
 
 with DAG(
     dag_id="ingestao_argentina",
-    description="Ingestão da Argentina: datos.salud.gob.ar → landing → bronze (disparada pela etl_argentina).",
+    description="Ingestão da Argentina: datos.salud.gob.ar → landing → bronze (via etl_argentina).",
     schedule=None,  # só por disparo: etl_argentina (04h00) ou à mão
     start_date=datetime(2026, 11, 1),
     catchup=False,
