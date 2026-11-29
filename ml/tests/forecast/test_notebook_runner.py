@@ -267,7 +267,8 @@ def test_gold_version_traz_tabela_e_ultima_modificacao_sem_ler_dados():
     gold = "ppgcc-dengue-project.gold_hml.gold_dengue_casos_provaveis_uf_semanal"
     assert gold_version("hml", client=Cliente()) == f"{gold}@2026-11-20T10:00:00+00:00"
     assert consultadas == [gold]
-    assert gold_version("dev", client=Cliente()).startswith("ppgcc-dengue-project.gold.gold_dengue")
+    assert gold_version("dev", client=Cliente()).startswith("ppgcc-dengue-project.gold_dev.gold_dengue")
+    assert gold_version("prod", client=Cliente()).startswith("ppgcc-dengue-project.gold.gold_dengue")
     assert gold_version("prod", "p.d.amostra", client=Cliente()).startswith("p.d.amostra@")
     with pytest.raises(ValueError, match="Ambiente inválido"):
         gold_version("teste", client=Cliente())

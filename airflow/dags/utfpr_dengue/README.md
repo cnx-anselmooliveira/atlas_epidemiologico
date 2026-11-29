@@ -28,6 +28,7 @@ No PowerShell, use `dbt.ps1` com os mesmos argumentos. Os scripts:
 |---|---|---|
 | `DBT_BQ_KEYFILE` | obrigatória (scripts: `platform/secrets/training-sa.json`; containers: `/secrets/training-sa.json`) | chave da service account |
 | `DBT_GCP_PROJECT` | `ppgcc-dengue-project` | projeto GCP |
+| `ATLAS_ENV` | `dev` | ambiente: os models vão para `<camada>_dev` em dev, `<camada>_hml` em hml e `bronze`/`silver`/`gold` em prod (macro `generate_schema_name`) |
 | `DBT_BQ_DATASET` | `ppgcc-dengue-dataset` | dataset padrão; os schemas vêm da macro `generate_schema_name` |
 | `DBT_BQ_LOCATION` | `US` | localização |
 | `DBT_THREADS` | `4` | paralelismo |

@@ -9,7 +9,8 @@ decidir_dbt roda o dbt se a bronze do SINAN foi modificada depois da gold (decis
 tabelas: uma ingestão que não chegou ao dbt ontem é modelada hoje), ou com `forcar_dbt=true` (por
 exemplo, mudança só na modelagem). Projeto `utfpr_dengue/` ao lado deste arquivo, profile do próprio
 projeto, dbt do venv /opt/dbt. Para refazer só parte da modelagem: clear da tarefa ou do grupo.
-Os datasets seguem o ambiente (ATLAS_ENV): bronze/silver/gold em dev, *_hml em hml, *_prod em prod.
+Os datasets seguem o ambiente (ATLAS_ENV): *_dev em dev, *_hml em hml e os nomes limpos
+(bronze/silver/gold) em prod.
 Quando o dbt roda, a documentação (process_dbt_docs_atlas) é disparada no fim, sem esperar; quando
 decidir_dbt pula, a documentação também é pulada.
 """

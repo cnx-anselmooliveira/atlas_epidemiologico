@@ -2,8 +2,8 @@
 
 Origem (pública):  https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Dengue/csv/DENGBR<aa>.csv.zip
 Landing (espelho): gs://<bucket>/<prefixo do ambiente>DENGBR<aa>.csv.zip  (+ .csv descompactado)
-                   (landing/sinan/dengue/ em dev; landing/<ambiente>/sinan/dengue/ em hml e prod;
-                    a bronze também é do ambiente: bronze, bronze_hml ou bronze_prod; ver ambiente.py)
+                   (landing/dev/sinan/dengue/ em dev, landing/hml/sinan/dengue/ em hml e landing/sinan/dengue/
+                    em prod; a bronze também é do ambiente: bronze_dev, bronze_hml ou bronze; ver ambiente.py)
 
 O estado do sync fica na metadata do .csv.zip no landing:
     origem_etag, origem_last_modified, origem_tamanho  ← cabeçalhos da origem no download
@@ -615,7 +615,7 @@ OPTIONS(description="{_DESCRICAO_TABELA}")
 _DESCRICAO_TABELA = (
     "Microdados de dengue do SINAN (OpenDataSUS), sem transformação: colunas de origem como texto, "
     "uma partição por ano de arquivo. Carregada pela ingestao_sinan_brasil a partir de "
-    "gs://<bucket>/landing/<ambiente>/sinan/dengue/ (em dev, landing/sinan/dengue/)."
+    "gs://<bucket>/landing/<dev|hml>/sinan/dengue/ (em prod, landing/sinan/dengue/)."
 )
 
 

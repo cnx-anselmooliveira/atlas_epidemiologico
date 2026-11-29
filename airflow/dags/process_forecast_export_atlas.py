@@ -31,12 +31,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from airflow.sdk import DAG, get_current_context, task
+from atlas_ingest import ambiente
 
 log = logging.getLogger(__name__)
 
 GCP_CONN_ID = "google_cloud_default"
 PROJETO = os.environ.get("GCP_PROJECT") or "ppgcc-dengue-project"
-DATASET = os.environ.get("ATLAS_FORECAST_DATASET", "forecast")
+# forecast_dev, forecast_hml ou forecast (prod) pela regra do ATLAS_ENV; ATLAS_FORECAST_DATASET sobrepõe
+DATASET = os.environ.get("ATLAS_FORECAST_DATASET") or ambiente.dataset("forecast")
 BUCKET = os.environ.get("ATLAS_LANDING_BUCKET", "ppgcc-bucket")
 SHARED = "/opt/airflow/shared/forecast_export"
 MODELOS = ["baseline_bayes", "chronos", "catboost", "svr", "lstm", "ensemble"]

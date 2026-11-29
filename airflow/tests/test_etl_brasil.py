@@ -176,27 +176,30 @@ def _com_env(valor, fn):
             os.environ["ATLAS_ENV"] = anterior
 
 
-def test_ambiente_dev_mantem_nomes_historicos():
+def test_ambiente_dev_e_hml_com_sufixo():
     from atlas_ingest import ambiente as amb
 
-    assert amb.ambiente("dev") == "dev" and amb.sufixo("dev") == ""
-    assert amb.prefixo_landing("dev") == "landing/sinan/dengue/"
-    assert amb.bronze_sinan("dev") == "bronze.sinan_dengue_opendatasus"
-    assert amb.gold_casos("dev") == "gold.gold_dengue_casos_provaveis_uf_semanal"
-    assert amb.dataset("forecast", "dev") == "forecast"
-    assert _com_env(None, amb.ambiente) == "dev"  # sem ATLAS_ENV: dev
-
-
-def test_ambiente_hml_e_prod_separados():
-    from atlas_ingest import ambiente as amb
-
-    for e in ("hml", "prod"):
+    for e in ("dev", "hml"):
+        assert amb.sufixo(e) == f"_{e}"
         assert amb.prefixo_landing(e) == f"landing/{e}/sinan/dengue/"
+        assert amb.prefixo_landing_argentina(e) == f"landing/{e}/argentina/dengue/"
         assert amb.bronze_sinan(e) == f"bronze_{e}.sinan_dengue_opendatasus"
         assert amb.gold_casos(e) == f"gold_{e}.gold_dengue_casos_provaveis_uf_semanal"
         assert amb.dataset("silver", e) == f"silver_{e}" and amb.dataset("forecast", e) == f"forecast_{e}"
+    assert _com_env(None, amb.ambiente) == "dev"  # sem ATLAS_ENV: dev
     assert _com_env("HML", amb.ambiente) == "hml"  # maiúscula e espaços são tolerados
     assert _com_env("hml", amb.gold_casos).startswith("gold_hml.")
+
+
+def test_ambiente_prod_usa_os_nomes_limpos():
+    from atlas_ingest import ambiente as amb
+
+    assert amb.sufixo("prod") == ""
+    assert amb.prefixo_landing("prod") == "landing/sinan/dengue/"
+    assert amb.prefixo_landing_argentina("prod") == "landing/argentina/dengue/"
+    assert amb.bronze_sinan("prod") == "bronze.sinan_dengue_opendatasus"
+    assert amb.gold_casos("prod") == "gold.gold_dengue_casos_provaveis_uf_semanal"
+    assert amb.dataset("forecast", "prod") == "forecast"
 
 
 def test_ambiente_invalido_falha():
@@ -220,6 +223,8 @@ def test_ddl_cria_dataset_e_tabela_do_ambiente():
     assert ds == 'CREATE SCHEMA IF NOT EXISTS `p.bronze_hml` OPTIONS(location="US")'
     assert "CREATE TABLE IF NOT EXISTS `p.bronze_hml.sinan_dengue_opendatasus`" in tb
     ds, tb = _com_env("dev", ddls)
+    assert "`p.bronze_dev`" in ds and "`p.bronze_dev.sinan_dengue_opendatasus`" in tb
+    ds, tb = _com_env("prod", ddls)
     assert "`p.bronze`" in ds and "`p.bronze.sinan_dengue_opendatasus`" in tb
 
 
@@ -249,6 +254,10 @@ def test_landing_de_hml_so_lista_e_escreve_no_prefixo_de_hml():
     )
     assert (
         _com_env("dev", lambda: sinan.blob_csv(b, "DENGBR24.csv.zip")).name
+        == "landing/dev/sinan/dengue/DENGBR24.csv"
+    )
+    assert (
+        _com_env("prod", lambda: sinan.blob_csv(b, "DENGBR24.csv.zip")).name
         == "landing/sinan/dengue/DENGBR24.csv"
     )
 

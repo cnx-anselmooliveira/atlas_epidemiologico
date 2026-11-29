@@ -32,7 +32,8 @@ As rotas herdadas da API antiga (América do Sul) entram depois, na mudança `de
 | Variável | Padrão | Uso |
 |---|---|---|
 | `GCP_PROJECT` | `ppgcc-dengue-project` | projeto do BigQuery |
-| `BQ_DATASET_GOLD` | `gold` | dataset das tabelas |
+| `ATLAS_ENV` | `dev` | ambiente: `gold_dev`/`forecast_dev` em dev, `gold_hml`/`forecast_hml` em hml e `gold`/`forecast` em prod |
+| `BQ_DATASET_GOLD` | pelo `ATLAS_ENV` | dataset das tabelas (sobrepõe a regra) |
 | `BQ_LOCATION` | — | localização dos jobs (opcional) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | — | caminho da chave da service account (local) |
 | `GOOGLE_APPLICATION_CREDENTIALS_JSON` | — | o JSON inteiro da chave (variável de stack no Portainer) |

@@ -26,7 +26,7 @@ import comum  # noqa: E402
 from atlas_ml.forecast.synthetic import synthetic_panel  # noqa: E402
 
 MODIFICADA = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
-GOLD_DEV = "ppgcc-dengue-project.gold.gold_dengue_casos_provaveis_uf_semanal"
+GOLD_DEV = "ppgcc-dengue-project.gold_dev.gold_dengue_casos_provaveis_uf_semanal"
 
 
 class _Resultado:
@@ -86,7 +86,7 @@ def test_versao_traz_tabela_e_ultima_modificacao_no_formato_do_etl_brasil(monkey
     assert set(comum.CELULAS) and ns["painel_bruto"]["uf"].nunique() == 3
 
 
-@pytest.mark.parametrize(("env", "dataset"), [("dev", "gold"), ("hml", "gold_hml"), ("prod", "gold_prod")])
+@pytest.mark.parametrize(("env", "dataset"), [("dev", "gold_dev"), ("hml", "gold_hml"), ("prod", "gold")])
 def test_a_gold_lida_e_a_do_ambiente(monkeypatch, env, dataset):
     executar_dados(monkeypatch, env=env)
     assert BigQueryFalso.tabelas == [f"ppgcc-dengue-project.{dataset}.gold_dengue_casos_provaveis_uf_semanal"]

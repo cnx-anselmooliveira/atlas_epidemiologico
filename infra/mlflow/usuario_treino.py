@@ -138,8 +138,15 @@ def aplicar(req: Requisicao, ambiente: str, senha: str, saida=print) -> dict:
     saida(f"usuário {usuario}: {resumo['estado']}")
 
     status, corpo = req("GET", "/api/2.0/mlflow/experiments/get-by-name", {"experiment_name": EXPERIMENTO})
-    _ok(status, corpo, f"achar o experimento {EXPERIMENTO}")
-    exp_id = corpo["experiment"]["experiment_id"]
+    if status == 404:
+        # MLflow novo (ex.: primeiro deploy de prod): o admin cria o experimento, e o usuário recebe EDIT
+        st, cp = req("POST", "/api/2.0/mlflow/experiments/create", {"name": EXPERIMENTO})
+        _ok(st, cp, f"criar o experimento {EXPERIMENTO}")
+        exp_id = cp["experiment_id"]
+        saida(f"experimento {EXPERIMENTO} criado ({exp_id})")
+    else:
+        _ok(status, corpo, f"achar o experimento {EXPERIMENTO}")
+        exp_id = corpo["experiment"]["experiment_id"]
     resumo["experimento"] = _garantir_permissao(req, "experiments", "experiment_id", exp_id, usuario)
     saida(f"experimento {EXPERIMENTO} ({exp_id}): {PERMISSAO} {resumo['experimento']}")
 

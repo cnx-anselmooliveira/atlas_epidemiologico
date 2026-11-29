@@ -6,6 +6,9 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Não lançado]
 
+### Mudado
+- **BREAKING — nomes dos datasets por ambiente:** dev passa a usar `bronze_dev`, `silver_dev`, `gold_dev` e `forecast_dev` (e o landing `landing/dev/...`), hml continua com `*_hml`, e prod usa os nomes limpos `bronze`, `silver`, `gold` e `forecast` (landing `landing/sinan/dengue/`). A regra vem do `ATLAS_ENV` no Airflow, no dbt, no `atlas_ml`, nos notebooks e no backend; `ATLAS_FORECAST_DATASET`, `BQ_DATASET_GOLD` e `BQ_DATASET_FORECAST` viram só override. Os dados de dev são migrados para `*_dev`.
+
 ## [1.0] - 2026-11-29
 
 Primeira versão: o Atlas do Brasil (série histórica, mapa, previsão e qualidade dos dados) com o treino no Cloud Run.
