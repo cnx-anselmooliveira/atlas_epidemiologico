@@ -17,6 +17,17 @@ O treino SHALL receber o país e usar só a gold desse país: as regiões dele (
 - **WHEN** um treino é disparado sem informar o país
 - **THEN** ele treina com a gold do Brasil, como antes desta mudança
 
+### Requirement: Variáveis de entrada por país
+Os modelos de cada país SHALL usar só as variáveis que a fonte do país fornece. A Argentina SHALL treinar com a série de casos e incidência, sem os canais do SINAN nem o relevo; o Brasil SHALL continuar com as variáveis de antes desta mudança.
+
+#### Scenario: Treino da Argentina sem canais
+- **WHEN** um modelo da Argentina é treinado
+- **THEN** as janelas de entrada têm só casos e incidência, e a run registra essa lista de variáveis
+
+#### Scenario: Brasil inalterado
+- **WHEN** um modelo do Brasil é treinado depois desta mudança
+- **THEN** as variáveis de entrada são as mesmas de antes
+
 ### Requirement: Execução de treino separada por país
 O treino na nuvem de cada país SHALL rodar num Job próprio, com identidade própria que lê só os dados daquele país. A execução, o custo e os logs de um país SHALL NOT se misturar com os de outro.
 

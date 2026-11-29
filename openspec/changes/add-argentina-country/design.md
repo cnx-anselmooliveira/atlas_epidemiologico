@@ -50,7 +50,7 @@ Motivação em proposal.md. Estado observado em 29/11/2026:
    - **Série regular:** calendário × 24 províncias, com zero onde não há caso.
    - **Data da semana:** `week_start` vem do ano e da semana epidemiológica da fonte, pela regra do CDC/OPAS que a Argentina usa (a mesma do Brasil).
    - **Agregado nacional:** `gold_dengue_casos_argentina_semanal`. Os casos de província "desconocida" (código 99) entram só nele.
-   - **Casos:** a coluna de casos (`probable_cases`) fica com o mesmo nome do Brasil, para os modelos. A descrição no yml documenta a definição de caso da fonte argentina (confirmar na tarefa 2.1).
+   - **Casos:** a fonte argentina publica **casos confirmados** (descrição do dataset: "Casos confirmados de Dengue y Zika ... Sistema Nacional de Vigilancia de la Salud 2.0"), não casos prováveis como o Brasil. A coluna se chama `confirmed_cases`, e o registro de países do ML (decisão 7) diz qual coluna de casos cada país usa (`probable_cases` no Brasil). Eventos de Zika ficam de fora; "Dengue durante la gestación" entra nos casos e também em `pregnancy_cases`.
 5. **População por província e ano.** Seed `seed_populacao_provincia_argentina` com as projeções do INDEC por província e ano (2010–2040), mais o Censo 2022, com `population_origin` (`projecao_indec` ou `censo_2022`).
    - Ano fora da tabela usa o mais próximo, como pede a spec.
    - Alternativa descartada: só o Censo 2022 para todos os anos. Daria incidência errada em 2018–2021 e uma população plana para os modelos.
@@ -61,7 +61,8 @@ Motivação em proposal.md. Estado observado em 29/11/2026:
    - **Brasil:** fica no arquivo estático. O componente do mapa passa a receber a URL da geometria: o asset para o Brasil, a API para a Argentina.
    - Alternativa descartada: dissolver os 88 departamentos que já existem, porque a cobertura é parcial.
    - Alternativa descartada: um GeoJSON estático da Argentina no site, porque o usuário pediu a geometria no banco com cache.
-7. **País no ML: um registro de países em `atlas_ml.forecast.paises`.** Cada país tem gold por região, gold nacional, experimento (`dengue-forecast-br`/`-ar`), prefixo de registro (`atlas-br-`/`atlas-ar-`) e código do total nacional (`BR`/`AR`). As funções que hoje leem as constantes recebem o país, com `br` como padrão.
+7. **País no ML: um registro de países em `atlas_ml.forecast.paises`.** Cada país tem gold por região, gold nacional, experimento (`dengue-forecast-br`/`-ar`), prefixo de registro (`atlas-br-`/`atlas-ar-`), código do total nacional (`BR`/`AR`) e **as features**.
+   - **Features por país (decisão do usuário, 29/11/2026):** o Brasil continua com os 8 canais do SINAN e o relevo da UF. A Argentina treina só com a série de casos e incidência: a fonte não tem os canais (só a contagem por evento e faixa etária), e o banco não tem relevo das províncias. A gold da Argentina não traz colunas de canal nem de relevo, e a consulta, as janelas e os notebooks usam a lista de features do país. As funções que hoje leem as constantes recebem o país, com `br` como padrão.
    - **Notebooks:** ganham o parâmetro `pais` (padrão `br`). A célula de dados e a de registro leem do registro; as verificações do CI de notebooks garantem o mesmo código comum nos seis.
    - **`treinar-todos`:** ganha `--pais`, e o caminho dos notebooks no bucket vira `<prefixo>/<pais>/<execução>/…`.
    - **Compatibilidade:** o padrão `br` deixa o orquestrador do Brasil e os notebooks já executados sem mudança.
