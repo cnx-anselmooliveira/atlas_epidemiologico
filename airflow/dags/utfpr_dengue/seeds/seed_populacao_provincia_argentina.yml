@@ -1,0 +1,41 @@
+version: 2
+
+seeds:
+  - name: seed_populacao_provincia_argentina
+    description: >
+      População por jurisdição argentina e ano, de 2010 a 2040, gerada por
+      scripts/gerar_seed_populacao_provincia_argentina.py a partir das projeções do INDEC
+      ("Proyecciones de población por sexo y grupo de edad 2010-2040 para cada provincia",
+      cuadro 2, total de ambos os sexos). O script confere 24 jurisdições × 31 anos e a soma contra
+      o total do país da mesma planilha. Grão: jurisdição × ano.
+    config:
+      tags: [argentina]
+      column_types:
+        uf: string
+        year: int64
+        population: int64
+        origin: string
+        source: string
+    columns:
+      - name: uf
+        description: Código ISO 3166-2:AR sem prefixo (seed_provincia_argentina).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('seed_provincia_argentina')
+                field: uf
+      - name: year
+        description: Ano de referência da população.
+        data_tests: [not_null]
+      - name: population
+        description: População projetada.
+        data_tests: [not_null]
+      - name: origin
+        description: De onde veio o valor (projeção do INDEC).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [projecao]
+      - name: source
+        description: Fonte por extenso.
