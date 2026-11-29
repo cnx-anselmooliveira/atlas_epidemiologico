@@ -335,46 +335,41 @@ def test_forecast_orquestrador():
     assert _sem_agenda(dag), "não pode ter agendamento"
     assert dag.max_active_runs == 1
     assert dag.dagrun_timeout is not None and dag.dagrun_timeout.total_seconds() == 12 * 3600
-    disparos = {f"modelo_{m}" for m in FORECAST_MODELOS}
     esperado = {
         "configuracao",
         "lista_de_horizontes",
         "iniciar_execucao",
-        "conf_dos_modelos",
-        *disparos,
+        "pedido_do_treino",
+        "treinar_na_nuvem",
         "comparar",
         "algum_resultado",
         "exportar",
     }
     assert set(dag.task_ids) == esperado, dag.task_ids
-    # os treinos saíram desta DAG: cada modelo treina na sua
-    assert not any(t.startswith("horizonte.") or "train_" in t for t in dag.task_ids)
-    assert "prepare" not in dag.task_ids and "limpar" not in dag.task_ids
+    # o orquestrador não dispara mais as DAGs de modelo (que continuam existindo, para uso manual)
+    assert not any(t.startswith("modelo_") or t.startswith("horizonte.") for t in dag.task_ids)
     for m in FORECAST_MODELOS:
-        t = dag.get_task(f"modelo_{m}")
-        assert type(t).__name__ == "TriggerDagRunOperator", m
-        assert t.trigger_dag_id == f"atlas_forecast_{m}" and t.trigger_dag_id in _dagbag().dags, m
-        assert t.wait_for_completion is True and t.deferrable is True, m
-        assert list(t.failed_states) == ["failed"] and list(t.allowed_states) == ["success"], m
-        assert t.reset_dag_run is True and t.retries == 0, m
-        assert t.execution_timeout.total_seconds() == 8 * 3600, m
-        assert t.trigger_run_id == "{{ run_id }}__" + m, m
-        # a conf (pipeline_run, horizontes, janela, semente, fonte e versões) vem de uma tarefa só
-        assert "conf_dos_modelos" in t.upstream_task_ids, m
-    # bases em paralelo; o ensemble depois das cinco, com sucesso ou falha
-    ensemble = dag.get_task("modelo_ensemble")
-    assert ensemble.trigger_rule == "all_done"
-    assert {f"modelo_{b}" for b in FORECAST_BASES} <= ensemble.upstream_task_ids
-    for b in FORECAST_BASES:
-        assert dag.get_task(f"modelo_{b}").upstream_task_ids == {"conf_dos_modelos"}, b
-    # comparação por horizonte (mapeada) depois do ensemble; exportação só com algum resultado
+        assert f"atlas_forecast_{m}" in _dagbag().dags, m
+    # os seis modelos de todos os horizontes num Cloud Run Job, com a espera no triggerer
+    treino = dag.get_task("treinar_na_nuvem")
+    assert type(treino).__name__ == "CloudRunExecuteJobOperator"
+    assert treino.job_name == "atlas-treino-dev-tudo" and treino.region == "us-central1"
+    assert treino.deferrable is True and treino.retries == 0
+    assert treino.execution_timeout.total_seconds() == 4.5 * 3600
+    assert treino.upstream_task_ids == {"pedido_do_treino"}
+    assert dag.get_task("pedido_do_treino").upstream_task_ids == {
+        "configuracao",
+        "lista_de_horizontes",
+        "iniciar_execucao",
+    }
+    # comparação por horizonte (mapeada) depois do treino, mesmo com falha; exportação só com resultado
     from airflow.sdk.definitions.mappedoperator import MappedOperator
 
     comparar = dag.get_task("comparar")
     assert isinstance(comparar, MappedOperator)
     assert comparar.trigger_rule == "all_done" and comparar.retries == 0
     assert comparar.partial_kwargs.get("python") == VENV_ML  # mapeada: os kwargs ficam no partial
-    assert "modelo_ensemble" in comparar.upstream_task_ids
+    assert "treinar_na_nuvem" in comparar.upstream_task_ids
     algum = dag.get_task("algum_resultado")
     assert algum.trigger_rule == "all_done" and algum.upstream_task_ids == {"comparar"}
     exportar = dag.get_task("exportar")
@@ -383,6 +378,34 @@ def test_forecast_orquestrador():
     )
     assert exportar.trigger_rule == "all_success" and exportar.retries == 0
     assert exportar.upstream_task_ids == {"algum_resultado"}
+
+
+def test_forecast_argumentos_do_job_de_treino():
+    _dagbag()  # põe a pasta das DAGs no sys.path, como o Airflow
+    import atlas_dengue_forecast_br as orq
+
+    cfg = {"window": 12, "seed": 42, "fonte": ""}
+    inicio = {"data_version": "t@1", "notebook_sha": "abc"}
+    args = orq.argumentos_do_treino("manual__x", [1, 3], cfg, inicio, "gs://b/forecast/notebooks/hml")
+    assert args == [
+        "treinar-todos",
+        "--pipeline-run",
+        "manual__x",
+        "--horizontes",
+        "1,3",
+        "--janela",
+        "12",
+        "--semente",
+        "42",
+        "--data-version",
+        "t@1",
+        "--notebook-sha",
+        "abc",
+        "--saida-gcs",
+        "gs://b/forecast/notebooks/hml",
+    ]
+    com_fonte = orq.argumentos_do_treino("p", [1], {**cfg, "fonte": "p.d.t"}, inicio, "gs://b/x")
+    assert com_fonte[-2:] == ["--fonte", "p.d.t"]
 
 
 def test_forecast_executa_o_notebook_nas_dags_de_modelo():

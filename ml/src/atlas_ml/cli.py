@@ -145,6 +145,180 @@ def treinar_modelo(
         _fail("o notebook terminou sem devolver o run_id da run do MLflow")
 
 
+# ordem do treino de um horizonte: as bases do ensemble (catboost, svr, lstm) antes dele
+ORDEM_TODOS = ("baseline_bayes", "chronos", "catboost", "svr", "lstm", "ensemble")
+BASES_ENSEMBLE = ("catboost", "svr", "lstm")
+
+
+def horizontes_da_tarefa(pedidos: list[int], indice: str | None, total: str | None) -> list[int]:
+    """Horizontes que esta tarefa treina.
+
+    Num Cloud Run Job com várias tarefas (CLOUD_RUN_TASK_COUNT > 1), cada tarefa fica com um horizonte
+    (o de posição CLOUD_RUN_TASK_INDEX); tarefa sobrando não treina nada. Com uma tarefa, todos.
+    """
+    if total and int(total) > 1:
+        i = int(indice or 0)
+        return [pedidos[i]] if i < len(pedidos) else []
+    return list(pedidos)
+
+
+@app.command("treinar-todos")
+def treinar_todos(
+    pipeline_run: str = typer.Option(..., "--pipeline-run", help="Execução (tag atlas.pipeline_run)."),
+    horizontes: str = typer.Option("1,2,3,4", "--horizontes", help="Horizontes, separados por vírgula."),
+    modelos: str = typer.Option(",".join(ORDEM_TODOS), "--modelos", help="Modelos, separados por vírgula."),
+    janela: int = typer.Option(12, "--janela", help="Semanas de histórico."),
+    semente: int = typer.Option(42, "--semente"),
+    data_version: str = typer.Option("", "--data-version", help="Versão da gold esperada (tabela@data)."),
+    notebook_sha: str = typer.Option(
+        "local", "--notebook-sha", help="Commit dos notebooks; 'local' usa a cópia da imagem."
+    ),
+    fonte: str = typer.Option("", "--fonte", help="Tabela projeto.dataset.tabela no lugar da gold."),
+    saida_gcs: str = typer.Option(
+        "",
+        "--saida-gcs",
+        envvar="ATLAS_NOTEBOOKS_GCS",
+        help="gs://bucket/prefixo onde ficam os notebooks executados (<execução>/h<h>/<modelo>.ipynb).",
+    ),
+) -> None:
+    """Treina todos os modelos nos horizontes pedidos, executando o notebook de cada um (Cloud Run Job).
+
+    O ensemble usa as runs de CatBoost, SVR e LSTM desta mesma execução e horizonte. A falha de um
+    modelo não interrompe os outros (o ensemble só é pulado sem nenhuma base); o código de saída é 1
+    se algum falhou. Cada notebook executado (inclusive o que falhou, até a célula do erro) vai para
+    `--saida-gcs`, além do artefato `notebook/` da run no MLflow. Com várias tarefas no Job, cada uma
+    treina um horizonte. A última linha é `ATLAS_RESULT=<json>` com o resumo.
+    """
+    import json
+    import tempfile
+    import time
+
+    from atlas_ml.forecast import gcs
+    from atlas_ml.forecast import notebook as nb
+
+    try:
+        pedidos = sorted({int(h) for h in horizontes.split(",") if h.strip()})
+    except ValueError:
+        _fail(f"--horizontes deve ser uma lista de números; recebido {horizontes!r}")
+    if not pedidos or any(not 1 <= h <= 4 for h in pedidos):
+        _fail(f"--horizontes deve ter valores de 1 a 4; recebido {horizontes!r}")
+    lista = [m.strip() for m in modelos.split(",") if m.strip()]
+    desconhecidos = [m for m in lista if m not in nb.MODEL_NOTEBOOKS]
+    if not lista or desconhecidos:
+        _fail(f"modelo(s) desconhecido(s) {desconhecidos or lista}. Use: {', '.join(nb.MODEL_NOTEBOOKS)}")
+    lista = [m for m in ORDEM_TODOS if m in lista]
+    if saida_gcs:
+        try:
+            gcs.parse_gs(saida_gcs)
+        except ValueError as exc:
+            _fail(str(exc))
+    meus = horizontes_da_tarefa(
+        pedidos, os.environ.get("CLOUD_RUN_TASK_INDEX"), os.environ.get("CLOUD_RUN_TASK_COUNT")
+    )
+    if not meus:
+        typer.echo(f"tarefa {os.environ.get('CLOUD_RUN_TASK_INDEX')}: nenhum horizonte para treinar")
+        return
+    try:
+        settings = load_settings()
+        _ = settings.git_sha  # falha cedo se o commit for desconhecido
+    except ConfigError as exc:
+        _fail(str(exc))
+
+    import mlflow
+
+    mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
+    pasta = nb.fetch_notebooks(notebook_sha)
+    os.environ["ATLAS_NOTEBOOKS_DIR"] = str(pasta)
+    if notebook_sha and notebook_sha != nb.LOCAL:
+        os.environ["ATLAS_NOTEBOOK_SHA"] = notebook_sha  # vira a tag atlas.notebook_sha das runs
+    typer.echo(
+        f"=== execução {pipeline_run} | horizontes {meus} | modelos {lista} | notebooks {notebook_sha}\n"
+        f"ambiente: {settings.atlas_env} | imagem: {settings.atlas_image_tag} ({settings.git_sha}) | "
+        f"MLflow: {settings.mlflow_tracking_uri} | notebooks executados: {saida_gcs or '(só no MLflow)'}"
+    )
+    destino = gcs.join_gs(saida_gcs, nb.run_dir(pipeline_run).name) if saida_gcs else ""
+    resumo: list[dict] = []
+    inicio = time.perf_counter()
+    for h in meus:
+        bases: dict[str, str] = {}
+        for modelo in lista:
+            linha: dict = {"modelo": modelo, "horizonte": h}
+            if modelo == "ensemble" and not bases:
+                linha.update(status="pulado", erro="nenhuma base (catboost, svr, lstm) concluiu")
+                typer.secho(f"PULADO ensemble h{h}: {linha['erro']}", fg=typer.colors.YELLOW, err=True)
+                resumo.append(linha)
+                continue
+            nome = f"train-{modelo}-h{h}"
+            out_dir = nb.run_dir(pipeline_run) / modelo
+            params = nb.model_notebook_params(
+                h, janela, semente, pipeline_run, data_version, fonte, bases if modelo == "ensemble" else None
+            )
+            typer.echo(f"\n=== {modelo}, horizonte {h} | parâmetros: {params}")
+            t0 = time.perf_counter()
+            try:
+                resultado = nb.run_model_notebook(modelo, params, out_dir, nome, notebook_sha or None)
+                if not resultado.get("run_id"):
+                    raise RuntimeError("o notebook terminou sem devolver o run_id da run do MLflow")
+                linha.update(
+                    status="ok",
+                    run_id=resultado["run_id"],
+                    model_version=resultado.get("model_version"),
+                    metrics=resultado.get("metrics") or {},
+                )
+                if modelo in BASES_ENSEMBLE:
+                    bases[modelo] = resultado["run_id"]
+            except Exception as exc:  # papermill traz a célula que falhou na mensagem
+                linha.update(status="falhou", erro=f"{type(exc).__name__}: {str(exc)[:4000]}")
+            linha["segundos"] = round(time.perf_counter() - t0)
+            executado = out_dir / f"{nome}.ipynb"
+            if destino and executado.is_file():
+                try:
+                    linha["notebook_gcs"] = gcs.upload(
+                        executado, gcs.join_gs(destino, f"h{h}", f"{modelo}.ipynb")
+                    )
+                except Exception as exc:
+                    typer.secho(f"AVISO: notebook de {modelo} h{h} não foi ao bucket: {exc}", err=True)
+            if linha["status"] == "ok":
+                nrmse = linha["metrics"].get("test_nrmse_mean")
+                versao = linha.get("model_version") or "-"
+                typer.echo(
+                    f"concluído {modelo} h{h} em {linha['segundos'] / 60:.1f} min | run {linha['run_id']} | "
+                    f"versão {versao} | NRMSE {nrmse if nrmse is not None else '-'}"
+                )
+            else:
+                typer.secho(
+                    f"FALHOU {modelo} h{h} depois de {linha['segundos'] / 60:.1f} min: {linha['erro']}",
+                    fg=typer.colors.RED,
+                    err=True,
+                )
+            resumo.append(linha)
+        if destino:
+            with tempfile.TemporaryDirectory() as tmp:
+                arq = os.path.join(tmp, "resumo.json")
+                with open(arq, "w", encoding="utf-8") as f:
+                    json.dump(
+                        [r for r in resumo if r["horizonte"] == h],
+                        f,
+                        ensure_ascii=False,
+                        indent=2,
+                        default=str,
+                    )
+                try:
+                    gcs.upload(arq, gcs.join_gs(destino, f"h{h}", "resumo.json"))
+                except Exception as exc:
+                    typer.secho(f"AVISO: resumo do horizonte {h} não foi ao bucket: {exc}", err=True)
+    falhas = [f"{r['modelo']}-h{r['horizonte']}" for r in resumo if r["status"] != "ok"]
+    minutos = (time.perf_counter() - inicio) / 60
+    typer.echo(f"\n=== fim: {len(resumo) - len(falhas)}/{len(resumo)} ok em {minutos:.1f} min")
+    for r in resumo:
+        typer.echo(
+            f"  {r['modelo']:<15} h{r['horizonte']}  {r['status']:<7} {r.get('segundos', 0) / 60:5.1f} min"
+        )
+    typer.echo("ATLAS_RESULT=" + json.dumps({"pipeline_run": pipeline_run, "treinos": resumo}, default=str))
+    if falhas:
+        _fail(f"treinos sem sucesso: {', '.join(falhas)}")
+
+
 @app.command()
 def promote(
     name: str = typer.Argument(..., help="Nome do modelo registrado (ex.: atlas-example)."),

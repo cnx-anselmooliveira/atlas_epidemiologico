@@ -57,7 +57,7 @@ USER atlas
 WORKDIR /home/atlas/work
 EXPOSE 8888
 ENTRYPOINT []
-# semeia o volume de trabalho (só se vazio) e sobe o servidor; a configuração vem de /etc/jupyter
+# repõe no volume de trabalho os notebooks que faltam (virgens) e sobe o servidor; a configuração vem de /etc/jupyter
 CMD ["bash", "-c", "python /opt/atlas/semear_notebooks.py && exec jupyter lab --ip=0.0.0.0 --port=8888 --no-browser"]
 
 # Treino de um modelo num horizonte fora do Airflow (Cloud Run Job, add-cloud-run-training): atlas-epidemiologia-ml-train.
