@@ -99,15 +99,6 @@ def test_treino_forcado_roda():
     assert eb.treino_precisa_rodar(versao, _vigentes(f"q+{versao}"), forcar=True).rodar is True
 
 
-# --- janela do sensor ------------------------------------------------------------------------
-
-
-def test_janela_do_sensor():
-    assert eb.dentro_da_janela(T0, T0 + timedelta(hours=2), 3) is True
-    assert eb.dentro_da_janela(T0, T0 + timedelta(hours=3), 3) is False
-    assert eb.dentro_da_janela(T0, T0, 0) is False  # à mão: uma verificação
-
-
 # --- leitura do MLflow (sessão falsa) ---------------------------------------------------------
 
 

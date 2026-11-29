@@ -42,7 +42,7 @@ As tarefas herdam o ambiente do container (`MLFLOW_TRACKING_URI`, `ATLAS_ENV`, `
 | DAG | Agendamento | O que faz |
 |---|---|---|
 | `etl_brasil` | **diária, 03h00 de Brasília** (hml e prod; em dev, manual) | Orquestra o fluxo do Brasil: dispara e espera, em sequência, `ingestao_sinan_brasil`, `dbt_brasil` e o treino (`atlas_dengue_forecast_br`, base inteira). O dbt e o treino só rodam com dados novos. Parâmetros `forcar_dbt` e `forcar_treino` |
-| `ingestao_sinan_brasil` | disparada (ou manual) | Sync do SINAN: OpenDataSUS → landing no bucket → tabela bronze. Parâmetro `janela_horas` (0 = verifica uma vez; a `etl_brasil` usa 3) |
+| `ingestao_sinan_brasil` | disparada (ou manual) | Sync do SINAN: OpenDataSUS → landing no bucket → tabela bronze. Verifica uma vez: sem dados novos, termina sem carregar nada |
 | `dbt_brasil` | disparada (ou manual) | Modelagem dbt pelo **Cosmos**, `seed → bronze → silver → gold`, uma tarefa por model com os testes logo depois, só se a bronze do SINAN for mais nova que a gold (ou com `forcar_dbt`) |
 | `process_dbt_docs_atlas` | manual | Gera o dbt docs (`index.html`, `manifest.json`, `catalog.json`) e publica em `gs://ppgcc-bucket/dbt_docs/<ATLAS_ENV>/`; o Airflow mostra no menu de dbt docs |
 | `atlas_dengue_forecast_br` | disparada pela `etl_brasil` (ou manual) | **Orquestrador** da previsão de dengue por UF em 4 horizontes: `iniciar_execucao → pedido_do_treino → treinar_na_nuvem (Cloud Run Job, os seis modelos) → comparar por horizonte → exportar`. Fixa a versão da gold e a dos notebooks, dispara o Job `atlas-treino-<ambiente>-tudo` uma vez (uma tarefa por horizonte) e espera no triggerer. A comparação é código desta DAG, e a exportação só é disparada se algum horizonte teve modelo. Parâmetros opcionais `window`, `horizons`, `seed` e `fonte` (vazio = gold completa). Detalhes em [Treino no Cloud Run](#treino-no-cloud-run-orquestrador) |
@@ -67,12 +67,12 @@ ingestao_sinan ─► modelagem_dbt ─► decidir_treino ─► treino_previsao
 ### ingestao_sinan_brasil e dbt_brasil (sync do SINAN + Cosmos)
 
 ```
-ingestao_sinan_brasil: detectar_diferencas (sensor) ─► baixar/apagar[arquivo] ─► carregar_bronze/validar/marcar_carregado[ano]
+ingestao_sinan_brasil: detectar_diferencas ─► baixar/apagar[arquivo] ─► carregar_bronze/validar/marcar_carregado[ano]
                        remover_da_bronze[ano] ─► resumo
 dbt_brasil:            decidir_dbt ─► [seed] ─► [bronze] ─► [silver] ─► [gold]
 ```
 
-- **Sensor:** com `janela_horas` > 0 (a `etl_brasil` usa 3), espera até haver diferença entre o OpenDataSUS e o landing, conferindo a cada 30 min, sem ocupar o worker entre as checagens. Sem diferença na janela, termina "sem dados novos". Disparada à mão (`janela_horas` 0), verifica uma vez.
+- **Verificação:** compara o OpenDataSUS com o landing uma vez, sem esperar. Sem diferença, termina com sucesso, "sem dados novos": as cargas ficam `skipped`, o dbt e o treino se pulam e a próxima tentativa é a do dia seguinte (03h00).
 - **Sync do SINAN (espelho exato):**
   - o sensor compara `ETag`/`Last-Modified` dos arquivos `DENGBR<aa>.csv.zip` com a metadata dos objetos em `gs://ppgcc-bucket/landing/sinan/dengue/`;
   - arquivo novo ou alterado é baixado (zip original + CSV) e substitui o anterior; arquivo que sumiu da origem é apagado do landing e o ano sai da bronze.

@@ -119,10 +119,10 @@ def test_ingestao_sinan_brasil():
     dag = _dagbag().dags["ingestao_sinan_brasil"]
     assert _sem_agenda(dag), "a ingestão só roda disparada (etl_brasil ou à mão)"
     assert dag.catchup is False and dag.max_active_runs == 1
-    assert dag.params["janela_horas"] == 0  # à mão: verifica uma vez
+    assert "janela_horas" not in dag.params  # verifica uma vez, sem esperar dados novos
     assert set(SINAN) <= set(dag.task_ids)
-    sensor = dag.get_task("detectar_diferencas")
-    assert sensor.mode == "reschedule"
+    detectar = dag.get_task("detectar_diferencas")
+    assert type(detectar).__name__ != "PythonSensor" and not hasattr(detectar, "poke_interval")
     for t in ("baixar", "apagar", "remover_da_bronze"):
         assert isinstance(dag.get_task(t), MappedOperator), t
     for t in ("carga_ano.carregar_bronze", "carga_ano.validar", "carga_ano.marcar_carregado"):
@@ -176,7 +176,7 @@ def test_etl_brasil_encadeia_as_etapas():
         assert t.trigger_dag_id == dag_id and dag_id in _dagbag().dags, task_id
         assert t.wait_for_completion is True and t.deferrable is True, task_id
         assert list(t.failed_states) == ["failed"] and list(t.allowed_states) == ["success"], task_id
-    assert dag.get_task("ingestao_sinan").conf["janela_horas"] == 3
+    assert dag.get_task("ingestao_sinan").conf == {}  # verifica uma vez; sem dados novos, pula
     assert dag.get_task("treino_previsao").conf == {"fonte": ""}  # base inteira, nunca a amostra
     assert "forcar_dbt" in str(dag.get_task("modelagem_dbt").conf["forcar_dbt"])
     assert dag.get_task("decidir_treino").ignore_downstream_trigger_rules is True
