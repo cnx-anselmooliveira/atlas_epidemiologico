@@ -69,10 +69,11 @@ RUN mkdir -p /opt/airflow/shared /opt/airflow/hf-cache \
 
 # Cosmos (DAGs do dbt e plugin de dbt docs) precisa estar no Python do próprio Airflow;
 # fixar apache-airflow impede o pip de trocar a versão do Airflow. O dbt segue em /opt/dbt.
+# openpyxl: a ingestão da Argentina lê os arquivos .xlsx de 2019 a 2021 (só publicados assim).
 USER airflow
 RUN --mount=type=secret,id=extra_ca,required=false,uid=50000 \
     if [ -s /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
-    pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" "astronomer-cosmos==1.16.0"
+    pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" "astronomer-cosmos==1.16.0" "openpyxl==3.1.5"
 USER root
 # Cópia das DAGs e do notebook do pipeline só para o CI (os testes de DAG rodam nesta imagem) e como
 # reserva. Em hml e prod o Airflow lê as DAGs e o notebook do clone do git-sync (AIRFLOW__CORE__DAGS_FOLDER

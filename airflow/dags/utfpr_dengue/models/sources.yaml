@@ -137,3 +137,32 @@ sources:
             description: ETag da versão do arquivo na origem.
           - name: carregado_em
             description: Momento da carga da partição.
+
+  - name: argentina_vigilancia
+    description: >
+      Casos de dengue da Argentina publicados pelo Ministério da Saúde no dataset
+      "Vigilancia de las enfermedades por virus del Dengue y Zika" (datos.salud.gob.ar,
+      CC BY 4.0), carregados pela DAG ingestao_argentina: os arquivos ficam em
+      gs://ppgcc-bucket/landing/<ambiente>/argentina/dengue/ e cada ano vira uma partição
+      da bronze do ambiente, já no esquema único (a ingestão normaliza as variantes da fonte
+      e desfaz colunas publicadas trocadas). Para cada ano vale só o arquivo publicado por
+      último que o cobre.
+    database: ppgcc-dengue-project
+    # bronze em dev, bronze_hml em hml, bronze_prod em prod (mesma regra da macro generate_schema_name)
+    schema: "bronze{{ '' if (env_var('ATLAS_ENV', 'dev') | trim | lower) == 'dev' else '_' ~ (env_var('ATLAS_ENV', 'dev') | trim | lower) }}"
+    tables:
+      - name: bronze_dengue_argentina_arquivos
+        description: >
+          Uma linha por departamento × semana epidemiológica × evento × faixa etária, com a
+          contagem de casos da fonte e a linhagem (recurso_id, recurso_versao, arquivo_uri,
+          carregado_em). Partição por epi_year.
+        columns:
+          - name: epi_year
+            description: Ano epidemiológico (partição).
+            data_tests: [not_null]
+          - name: province_code
+            description: Código INDEC da província (2 dígitos; 99 = desconhecida).
+            data_tests: [not_null]
+          - name: case_count
+            description: Casos, como publicados pela fonte.
+            data_tests: [not_null]

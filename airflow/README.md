@@ -43,6 +43,7 @@ As tarefas herdam o ambiente do container (`MLFLOW_TRACKING_URI`, `ATLAS_ENV`, `
 |---|---|---|
 | `etl_brasil` | **diária, 03h00 de Brasília** (hml e prod; em dev, manual) | Orquestra o fluxo do Brasil: dispara e espera, em sequência, `ingestao_sinan_brasil`, `dbt_brasil` e o treino (`atlas_dengue_forecast_br`, base inteira). O dbt e o treino só rodam com dados novos. Parâmetros `forcar_dbt` e `forcar_treino` |
 | `ingestao_sinan_brasil` | disparada (ou manual) | Sync do SINAN: OpenDataSUS → landing no bucket → tabela bronze. Verifica uma vez: sem dados novos, termina sem carregar nada |
+| `ingestao_argentina` | disparada (ou manual) | Sync dos arquivos de vigilância de dengue da Argentina (datos.salud.gob.ar) → landing → bronze, com o arquivo vigente por ano. Verifica uma vez: sem arquivo novo, termina sem carregar nada. Detalhes em [ingestao_argentina](#ingestao_argentina-dengue-da-argentina) |
 | `dbt_brasil` | disparada (ou manual) | Modelagem dbt pelo **Cosmos**, `seed → bronze → silver → gold`, uma tarefa por model com os testes logo depois, só se a bronze do SINAN for mais nova que a gold (ou com `forcar_dbt`) |
 | `process_dbt_docs_atlas` | manual | Gera o dbt docs (`index.html`, `manifest.json`, `catalog.json`) e publica em `gs://ppgcc-bucket/dbt_docs/<ATLAS_ENV>/`; o Airflow mostra no menu de dbt docs |
 | `atlas_dengue_forecast_br` | disparada pela `etl_brasil` (ou manual) | **Orquestrador** da previsão de dengue por UF em 4 horizontes: `iniciar_execucao → pedido_do_treino → treinar_na_nuvem (Cloud Run Job, os seis modelos) → comparar por horizonte → exportar`. Fixa a versão da gold e a dos notebooks, dispara o Job `atlas-treino-<ambiente>-tudo` uma vez (uma tarefa por horizonte) e espera no triggerer. A comparação é código desta DAG, e a exportação só é disparada se algum horizonte teve modelo. Parâmetros opcionais `window`, `horizons`, `seed` e `fonte` (vazio = gold completa). Detalhes em [Treino no Cloud Run](#treino-no-cloud-run-orquestrador) |
@@ -91,6 +92,21 @@ dbt_brasil:            decidir_dbt ─► [seed] ─► [bronze] ─► [silver]
 - **Credencial:** `DBT_BQ_KEYFILE`; em dev, `/secrets/training-sa.json`; em hml/prod, o Docker secret montado como `/run/secrets/training_sa.json` (com extensão: o provider do Google recusa sem).
 - **Custo:** o build completo processa cerca de 9 GiB no BigQuery ([detalhes](dags/utfpr_dengue/README.md#custo-e-tempo-do-build-completo)).
 - **Pasta de DAGs:** o projeto dbt fica dentro dela e é ignorado pelo processador de DAGs (`dags/.airflowignore`).
+
+### ingestao_argentina (dengue da Argentina)
+
+```
+detectar_diferencas ─► baixar[arquivo] / apagar[arquivo] ─► planejar_carga ─► carga_ano[ano]: carregar ─► validar ─► marcar
+                                                                         └─► remover_da_bronze[ano] ─► resumo
+```
+
+- **Fonte:** dataset "Vigilancia de las enfermedades por virus del Dengue y Zika" do Ministério da Saúde da Argentina, em [datos.salud.gob.ar](https://datos.salud.gob.ar/dataset/vigilancia-de-dengue-y-zika), licença CC BY 4.0. Casos por departamento e província de residência, semana epidemiológica, evento e faixa etária, a partir de 2018. A lista de arquivos vem da API do CKAN (`package_show`), e a versão de cada arquivo é a sua data de publicação (`last_modified`).
+- **Formatos:** CSV (latin1 ou UTF-8 com BOM) e XLSX (2019 a 2021). O `.xls` de 2018 é ignorado, porque o mesmo período existe em CSV. Os dois esquemas da fonte (até 2022: `provincia_id`, `semanas_epidemiologicas`, `año`; desde 2023: `id_prov_indec_residencia`, `sepi_min`, `anio_min`) são normalizados na carga para um esquema único. Artefatos de planilha ("#¡VALOR!", "(en blanco)") viram nulo, e linhas sem ano, semana ou casos são descartadas e contadas no log.
+- **Arquivo vigente por ano:** a fonte publica arquivos que se sobrepõem (2024 tem três versões; 2025, duas). Para cada ano vale só o arquivo publicado por último que o cobre, e a partição do ano é substituída inteira por ele; os outros não são somados. A tarefa `planejar_carga` mostra, ano a ano, o vigente e os descartados.
+- **Landing:** `gs://<bucket>/landing/<ambiente>/argentina/dengue/`, com `originais/<recurso>.<ext>` (o arquivo como publicado, com o estado na metadata: data de publicação, anos, totais e `bronze_<ano>`) e `normalizado/<recurso>/<ano>.csv`.
+- **Bronze:** `bronze[_<amb>].bronze_dengue_argentina_arquivos`, uma partição por ano epidemiológico, tipada, com a linhagem (`recurso_id`, `recurso_versao`, `arquivo_uri`, `carregado_em`). Depois de carregar, linhas e soma de casos da partição são conferidas contra o arquivo; só então o ano é marcado (`bronze_<ano>`). Com falha, o ano volta na execução seguinte e os outros anos seguem.
+- **Forçar a recarga de um ano:** apague a chave `bronze_<ano>` da metadata do original vigente (recarrega só a bronze) ou o próprio original em `originais/` (baixa de novo).
+- **Dependência:** a imagem do Airflow traz o `openpyxl` para ler os XLSX.
 
 ### process_dbt_docs_atlas e o menu de dbt docs
 

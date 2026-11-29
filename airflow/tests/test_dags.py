@@ -113,6 +113,29 @@ def _sem_agenda(dag) -> bool:
     return dag.schedule is None or str(dag.timetable.summary) in ("None", "Never")
 
 
+def test_ingestao_argentina():
+    from airflow.sdk.definitions.mappedoperator import MappedOperator
+
+    dag = _dagbag().dags["ingestao_argentina"]
+    assert _sem_agenda(dag), "a ingestão só roda disparada (etl_argentina ou à mão)"
+    assert dag.catchup is False and dag.max_active_runs == 1
+    detectar = dag.get_task("detectar_diferencas")
+    assert type(detectar).__name__ != "PythonSensor" and not hasattr(detectar, "poke_interval")
+    for t in ("baixar", "apagar", "remover_da_bronze"):
+        assert isinstance(dag.get_task(t), MappedOperator), t
+    for t in ("carga_ano.carregar_bronze", "carga_ano.validar", "carga_ano.marcar_carregado"):
+        assert dag.get_task(t).get_closest_mapped_task_group() is not None, t
+    # o plano de carga sai depois dos downloads (os anos de cada arquivo só se conhecem lendo-o)
+    planejar = dag.get_task("planejar_carga")
+    assert {"baixar", "apagar"} <= planejar.upstream_task_ids and planejar.trigger_rule == "none_failed"
+    assert "planejar_carga" in dag.get_task("lista_carregar").upstream_task_ids
+    assert dag.get_task("carga_ano.validar").upstream_task_ids == {"carga_ano.carregar_bronze"}
+    resumo = dag.get_task("resumo")
+    assert {"carga_ano.marcar_carregado", "remover_da_bronze"} <= resumo.upstream_task_ids
+    assert resumo.trigger_rule == "none_failed"
+    assert not _dbt_task_ids(dag), "o dbt fica na dbt_argentina"
+
+
 def test_ingestao_sinan_brasil():
     from airflow.sdk.definitions.mappedoperator import MappedOperator
 

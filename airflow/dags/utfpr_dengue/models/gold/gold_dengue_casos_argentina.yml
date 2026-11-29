@@ -1,0 +1,79 @@
+version: 2
+
+# Definição de caso: a fonte argentina publica casos CONFIRMADOS de dengue (Sistema Nacional de
+# Vigilancia de la Salud 2.0, dataset "Vigilancia de las enfermedades por virus del Dengue y Zika").
+# O Brasil usa casos PROVÁVEIS (notificações não descartadas). Os números dos dois países não são
+# comparáveis. Detalhes e conferência contra os boletins em docs/referencias/argentina-fonte.md.
+
+models:
+  - name: gold_dengue_casos_provincia_semanal_argentina
+    description: >
+      Casos confirmados de dengue da Argentina por jurisdição de residência (23 províncias e
+      CABA) e semana epidemiológica, para o site e os modelos de previsão. Série regular: as 24
+      jurisdições em todas as semanas entre a primeira e a última com dados, com zero nas semanas
+      sem caso. Mesmo contrato da gold de UFs do Brasil, com `uf` = código ISO 3166-2:AR sem
+      prefixo e `confirmed_cases` no lugar de `probable_cases`. Casos sem província conhecida
+      ficam só em gold_dengue_casos_argentina_semanal. Fonte: Ministério da Saúde da Argentina
+      (datos.salud.gob.ar, CC BY 4.0); população: projeções do INDEC.
+    columns:
+      - name: uf
+        description: Jurisdição de residência, código ISO 3166-2:AR sem prefixo (ex. C = CABA, X = Córdoba).
+        data_tests: [not_null]
+      - name: province_name
+        description: Nome oficial da jurisdição.
+      - name: week_start
+        description: Domingo que inicia a semana epidemiológica.
+        data_tests: [not_null]
+      - name: epi_year
+        description: Ano epidemiológico (o da quarta-feira da semana).
+      - name: epi_week
+        description: Semana epidemiológica (semana 1 = a que contém 4 de janeiro).
+      - name: confirmed_cases
+        description: >
+          Casos confirmados de dengue (eventos "Dengue" e "Dengue durante la gestación"; Zika fora),
+          pela definição da fonte argentina. Não é comparável com os casos prováveis do Brasil.
+        data_tests: [not_null]
+      - name: pregnancy_cases
+        description: Dos casos confirmados, os do evento "Dengue durante la gestación".
+      - name: population
+        description: População projetada pelo INDEC para a jurisdição no ano epidemiológico.
+        data_tests: [not_null]
+      - name: population_year
+        description: Ano da projeção usada (o mais próximo quando o ano não está na projeção 2010–2040).
+      - name: population_origin
+        description: Origem da população (projeção do INDEC).
+      - name: incidence
+        description: Casos confirmados por 100 mil habitantes.
+      - name: gold_generated_at
+        description: Momento em que a tabela foi gerada.
+
+  - name: gold_dengue_casos_argentina_semanal
+    description: >
+      Total da Argentina por semana epidemiológica: casos confirmados de todas as jurisdições mais
+      os de província desconhecida, com a população do país (soma das 24 jurisdições) e a
+      incidência. Mesmo período da gold por jurisdição.
+    columns:
+      - name: week_start
+        description: Domingo que inicia a semana epidemiológica.
+        data_tests: [unique, not_null]
+      - name: epi_year
+        description: Ano epidemiológico.
+      - name: epi_week
+        description: Semana epidemiológica.
+      - name: confirmed_cases
+        description: Casos confirmados no país (jurisdições + província desconhecida).
+        data_tests: [not_null]
+      - name: unknown_province_cases
+        description: Dos casos confirmados, os sem província de residência conhecida.
+      - name: pregnancy_cases
+        description: Dos casos confirmados, os do evento "Dengue durante la gestación".
+      - name: population
+        description: População projetada do país (soma das jurisdições).
+      - name: population_year
+        description: Ano da projeção usada.
+      - name: population_origin
+        description: Origem da população.
+      - name: incidence
+        description: Casos confirmados por 100 mil habitantes.
+      - name: gold_generated_at
+        description: Momento em que a tabela foi gerada.

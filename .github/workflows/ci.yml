@@ -235,6 +235,7 @@ jobs:
           testar test_dags.py                # integridade das DAGs
           testar test_forecast_modelo.py     # runs de base do ensemble (MLflow simulado)
           testar test_sinan_ingest.py        # plano de sync do SINAN (sem rede)
+          testar test_argentina_ingest.py    # ingestão da Argentina (sem rede)
           testar test_forecast_export.py     # exportação das previsões (funções puras)
           testar test_etl_brasil.py          # decisões do fluxo etl_brasil (funções puras)
           testar test_ingestao_arquivo.py    # ingestão de arquivos do notebook (cliente simulado)
