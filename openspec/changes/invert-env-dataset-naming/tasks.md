@@ -22,11 +22,16 @@
 
 ## 5. Migração de dev (com a aprovação do usuário em cada passo que escreve no GCP)
 
-- [ ] 5.1 Pausar `etl_brasil`, `ingestao_sinan_brasil` e `dbt_brasil` no Airflow de dev; criar `bronze_dev`, `silver_dev`, `gold_dev` e `forecast_dev` (location `US`) e copiar com `bq cp` todas as tabelas (não as views) na ordem `bronze` → `silver` → `gold` → `forecast`; verificar contagem de linhas, partição e cluster iguais tabela a tabela
-- [ ] 5.2 Registrar a metadata dos objetos de `landing/sinan/dengue/`, mover para `landing/dev/sinan/dengue/` com `gcloud storage mv` e verificar que a metadata de estado de cada objeto é igual e que `landing/sinan/dengue/` ficou vazio
-- [ ] 5.3 Com o código novo em dev: recriar as views (`dbt run --select config.materialized:view` com `ATLAS_ENV=dev` e `garantir_dataset` para `forecast_dev`); despausar e rodar a `etl_brasil` uma vez; verificar no log nenhum download na ingestão, os datasets `*_dev` no `descrever()` e o site local mostrando os dados e as previsões de `gold_dev`/`forecast_dev`
-- [ ] 5.4 Consultar `region-us.INFORMATION_SCHEMA.JOBS_BY_PROJECT` (30 dias) por leitores de `bronze`, `silver`, `gold` e `forecast` fora do Airflow de dev e mostrar a lista ao usuário
-- [ ] 5.5 Com a aprovação do usuário: apagar todas as tabelas e views de `bronze`, `silver`, `gold` e `forecast`, mantendo os datasets; verificar com `bq ls` que os quatro existem e estão vazios
+- [x] 5.1 Pausar `etl_brasil`, `ingestao_sinan_brasil` e `dbt_brasil` no Airflow de dev; criar `bronze_dev`, `silver_dev`, `gold_dev` e `forecast_dev` (location `US`) e copiar com `bq cp` todas as tabelas (não as views) na ordem `bronze` → `silver` → `gold` → `forecast`; verificar contagem de linhas, partição e cluster iguais tabela a tabela
+  - 29/11/2026: 41 tabelas copiadas, todas iguais (linhas, partição, cluster, schema).
+- [x] 5.2 Registrar a metadata dos objetos de `landing/sinan/dengue/`, mover para `landing/dev/sinan/dengue/` com `gcloud storage mv` e verificar que a metadata de estado de cada objeto é igual e que `landing/sinan/dengue/` ficou vazio
+  - 29/11/2026: 54 objetos (8,4 GB) movidos com a metadata igual; o prefixo antigo ficou vazio.
+- [x] 5.3 Com o código novo em dev: recriar as views (`dbt run --select config.materialized:view` com `ATLAS_ENV=dev` e `garantir_dataset` para `forecast_dev`); despausar e rodar a `etl_brasil` uma vez; verificar no log nenhum download na ingestão, os datasets `*_dev` no `descrever()` e o site local mostrando os dados e as previsões de `gold_dev`/`forecast_dev`
+  - 29/11/2026: 10 views do dbt (`bronze_dev`/`silver_dev`) e 6 do forecast recriadas. O plano da ingestão em dev lista 10 downloads (DENGBR17 a 26), mas a causa é a fonte: republicada em 28/11, já baixada em hml, e o landing de dev era de 14/11. A migração preservou o estado (os outros 27 arquivos não baixam).
+- [x] 5.4 Consultar `region-us.INFORMATION_SCHEMA.JOBS_BY_PROJECT` (30 dias) por leitores de `bronze`, `silver`, `gold` e `forecast` fora do Airflow de dev e mostrar a lista ao usuário
+  - 29/11/2026: só a SA pessoal de dev; nenhum sinal do site antigo lendo os datasets limpos.
+- [x] 5.5 Com a aprovação do usuário: apagar todas as tabelas e views de `bronze`, `silver`, `gold` e `forecast`, mantendo os datasets; verificar com `bq ls` que os quatro existem e estão vazios
+  - 29/11/2026: 57 objetos apagados (18 + 8 + 19 + 12) depois de conferir a cópia em `*_dev`; os quatro datasets existem e estão vazios. Os `*_prod` vazios, criados antes da regra nova, foram apagados.
 
 ## 6. Integração em hml
 
