@@ -224,11 +224,12 @@ def _ler_dag(arquivo: str, ambiente: str):
 
 
 def test_etl_brasil_agenda_por_ambiente():
-    for ambiente in ("hml", "prod"):
+    # hml e prod em horários diferentes: dividem a VPS
+    for ambiente, cron in (("hml", "0 2 * * *"), ("prod", "0 3 * * *")):
         dag = _ler_dag("etl_brasil.py", ambiente)
         tt = dag.timetable
         assert type(tt).__name__ == "CronTriggerTimetable", (ambiente, tt)
-        assert tt._expression == "0 3 * * *", tt._expression
+        assert tt._expression == cron, (ambiente, tt._expression)
         assert str(tt._timezone.name) == "America/Sao_Paulo", tt._timezone
     assert _sem_agenda(_ler_dag("etl_brasil.py", "dev")), "em dev a etl_brasil roda só à mão"
 
@@ -317,6 +318,7 @@ def test_forecast_orquestrador():
     comparar = dag.get_task("comparar")
     assert isinstance(comparar, MappedOperator)
     assert comparar.trigger_rule == "all_done" and comparar.retries == 0
+    assert comparar.partial_kwargs.get("max_active_tis_per_dagrun") == 1  # um horizonte por vez
     assert comparar.partial_kwargs.get("python") == VENV_ML  # mapeada: os kwargs ficam no partial
     assert "treinar_na_nuvem" in comparar.upstream_task_ids
     algum = dag.get_task("algum_resultado")

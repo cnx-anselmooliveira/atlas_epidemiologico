@@ -41,7 +41,7 @@ As tarefas herdam o ambiente do container (`MLFLOW_TRACKING_URI`, `ATLAS_ENV`, `
 
 | DAG | Agendamento | O que faz |
 |---|---|---|
-| `etl_brasil` | **diária, 03h00 de Brasília** (hml e prod; em dev, manual) | Orquestra o fluxo do Brasil: dispara e espera, em sequência, `ingestao_sinan_brasil`, `dbt_brasil` e o treino (`atlas_dengue_forecast_br`, base inteira). O dbt e o treino só rodam com dados novos. Parâmetros `forcar_dbt` e `forcar_treino` |
+| `etl_brasil` | **diária: 02h00 de Brasília em hml, 03h00 em prod** (em dev, manual) | Orquestra o fluxo do Brasil: dispara e espera, em sequência, `ingestao_sinan_brasil`, `dbt_brasil` e o treino (`atlas_dengue_forecast_br`, base inteira). O dbt e o treino só rodam com dados novos. Parâmetros `forcar_dbt` e `forcar_treino` |
 | `ingestao_sinan_brasil` | disparada (ou manual) | Sync do SINAN: OpenDataSUS → landing no bucket → tabela bronze. Verifica uma vez: sem dados novos, termina sem carregar nada |
 | `ingestao_argentina` | disparada (ou manual) | Sync dos arquivos de vigilância de dengue da Argentina (datos.salud.gob.ar) → landing → bronze, com o arquivo vigente por ano. Verifica uma vez: sem arquivo novo, termina sem carregar nada. Detalhes em [ingestao_argentina](#ingestao_argentina-dengue-da-argentina) |
 | `dbt_brasil` | disparada (ou manual) | Modelagem dbt pelo **Cosmos**, `seed → bronze → silver → gold`, uma tarefa por model com os testes logo depois, só se a bronze do SINAN for mais nova que a gold (ou com `forcar_dbt`) |
@@ -55,7 +55,7 @@ ingestao_sinan ─► modelagem_dbt ─► decidir_treino ─► treino_previsao
 (ingestao_sinan_brasil) (dbt_brasil)   (gold mudou?)    (atlas_dengue_forecast_br, base inteira → exportação)
 ```
 
-- **Agendamento:** todo dia às 03h00 de Brasília em hml e prod (`ATLAS_ENV`); em dev não há agendamento. Sem catchup, uma execução por vez.
+- **Agendamento:** todo dia às 02h00 de Brasília em hml e às 03h00 em prod (`ATLAS_ENV`), em horários diferentes porque os dois dividem a VPS; em dev não há agendamento. Sem catchup, uma execução por vez.
 - **Sequência:** cada etapa é uma DAG própria; a seguinte só começa quando a anterior termina com sucesso. A espera fica no triggerer e não ocupa vaga de execução.
 - **Só com dados novos**, decidido pelo estado das tabelas (uma etapa que falhou ontem é retomada hoje):
   - dbt: se `bronze.sinan_dengue_opendatasus` foi modificada depois de `gold.gold_dengue_casos_provaveis_uf_semanal`;
@@ -72,7 +72,7 @@ ingestao_sinan_brasil: detectar_diferencas ─► baixar/apagar[arquivo] ─► 
 dbt_brasil:            decidir_dbt ─► [seed] ─► [bronze] ─► [silver] ─► [gold]
 ```
 
-- **Verificação:** compara o OpenDataSUS com o landing uma vez, sem esperar. Sem diferença, termina com sucesso, "sem dados novos": as cargas ficam `skipped`, o dbt e o treino se pulam e a próxima tentativa é a do dia seguinte (03h00).
+- **Verificação:** compara o OpenDataSUS com o landing uma vez, sem esperar. Sem diferença, termina com sucesso, "sem dados novos": as cargas ficam `skipped`, o dbt e o treino se pulam e a próxima tentativa é a do dia seguinte.
 - **Sync do SINAN (espelho exato):**
   - o sensor compara `ETag`/`Last-Modified` dos arquivos `DENGBR<aa>.csv.zip` com a metadata dos objetos em `gs://ppgcc-bucket/landing/sinan/dengue/`;
   - arquivo novo ou alterado é baixado (zip original + CSV) e substitui o anterior; arquivo que sumiu da origem é apagado do landing e o ano sai da bronze.
