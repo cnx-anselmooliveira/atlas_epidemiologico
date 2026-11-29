@@ -77,7 +77,9 @@ def main() -> int:
     provincias = {linha["uf"] for linha in linhas}
     anos = {linha["year"] for linha in linhas}
     if len(provincias) != 24 or len(anos) != 31:
-        print(f"erro: esperado 24 jurisdições × 31 anos; veio {len(provincias)} × {len(anos)}", file=sys.stderr)
+        print(
+            f"erro: esperado 24 jurisdições × 31 anos; veio {len(provincias)} × {len(anos)}", file=sys.stderr
+        )
         return 1
     for ano in sorted(anos):
         soma = sum(linha["population"] for linha in linhas if linha["year"] == ano)

@@ -144,6 +144,14 @@ def test_xlsx():
     assert isinstance(pd.__version__, str)
 
 
+def test_bundle_tls_inclui_o_intermediario_que_a_fonte_nao_envia():
+    with open(ar.verificacao_tls(), encoding="utf-8", errors="replace") as f:
+        conteudo = f.read()
+    assert "BEGIN CERTIFICATE" in conteudo
+    intermediario = ar._INTERMEDIARIO.read_text(encoding="utf-8").split("-----BEGIN CERTIFICATE-----")[1]
+    assert intermediario.strip()[:60] in conteudo
+
+
 def test_formato_pela_extensao():
     assert ar.formato_do_recurso("https://x/a.xlsx", "XLS") == "xlsx"
     assert ar.formato_do_recurso("https://x/a.csv", "CSV") == "csv"

@@ -29,9 +29,13 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
+import tempfile
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
+from pathlib import Path
 
 from atlas_ingest import ambiente
 from atlas_ingest.sinan import _job_resumo, fmt_bytes, fmt_delta, fmt_int, formatar_tabela
@@ -91,6 +95,23 @@ _VAZIOS = {
     "*sin dato*",
     "sin dato",
 }
+
+
+# O servidor de datos.salud.gob.ar não envia o certificado intermediário da Sectigo, e nenhum cliente
+# fora do Windows consegue validar a cadeia. Em vez de desligar a verificação de TLS, o intermediário
+# público vai versionado (certs/) e é somado às raízes do certifi.
+_INTERMEDIARIO = Path(__file__).resolve().parent / "certs" / "sectigo-public-server-dv-r36.crt"
+
+
+@lru_cache(maxsize=1)
+def verificacao_tls() -> str:
+    """Caminho de um bundle de CAs: as do certifi (ou REQUESTS_CA_BUNDLE) + o intermediário da fonte."""
+    import certifi
+
+    base = os.environ.get("REQUESTS_CA_BUNDLE") or certifi.where()
+    destino = Path(tempfile.gettempdir()) / "atlas-ca-argentina.pem"
+    destino.write_bytes(Path(base).read_bytes() + b"\n" + _INTERMEDIARIO.read_bytes())
+    return str(destino)
 
 
 class OrigemIndisponivel(RuntimeError):
@@ -154,7 +175,7 @@ def origem_do_ckan(pacote: dict) -> Origem:
 
 def listar_origem(session, timeout: int = 60) -> Origem:
     try:
-        r = session.get(CKAN_URL, params={"id": DATASET_ID}, timeout=timeout)
+        r = session.get(CKAN_URL, params={"id": DATASET_ID}, timeout=timeout, verify=verificacao_tls())
         r.raise_for_status()
         origem = origem_do_ckan(r.json())
     except OrigemIndisponivel:
@@ -501,7 +522,7 @@ def baixar_para_landing(session, bucket, recurso: dict, timeout: int = 600) -> d
     original com a metadata (o estado só muda quando os normalizados já estão no lugar)."""
     r = Recurso(**recurso)
     t0 = time.perf_counter()
-    resp = session.get(r.url, timeout=timeout)
+    resp = session.get(r.url, timeout=timeout, verify=verificacao_tls())
     resp.raise_for_status()
     conteudo = resp.content
     df, encoding = ler_tabela(conteudo, r.formato)
