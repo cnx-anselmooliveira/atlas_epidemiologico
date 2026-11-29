@@ -1,7 +1,8 @@
 # Atlas Epidemiológico da Dengue
 
-<!-- CI e imagens mostram a branch hml (homologação); a release fica vazia até a primeira tag vX.Y
-     em main. O badge do site fica "fora" até o DNS de atlas.contovisual.com.br existir. -->
+<!-- CI e imagens mostram a branch hml (homologação). Release e licença são lidas da main: cada versão
+     é uma tag vX.Y num commit de main (fluxo em deploy/README.md), que publica a GitHub Release e as
+     imagens X.Y. O badge do site fica "fora" até o DNS de atlas.contovisual.com.br existir. -->
 [![site](https://img.shields.io/website?url=https%3A%2F%2Fatlas.contovisual.com.br&label=site&up_message=no%20ar&down_message=fora)](https://atlas.contovisual.com.br)
 [![ci](https://github.com/cnx-anselmooliveira/atlas_epidemiologico/actions/workflows/ci.yml/badge.svg?branch=hml)](https://github.com/cnx-anselmooliveira/atlas_epidemiologico/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/cnx-anselmooliveira/atlas_epidemiologico)](https://github.com/cnx-anselmooliveira/atlas_epidemiologico/releases)

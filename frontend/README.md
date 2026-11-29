@@ -9,6 +9,7 @@ O site público é feito em **Astro com SSR**, num servidor Node standalone. As 
 | `/` | um cartão por seção: disponíveis com link e destaque, planejadas como "em breve" | Brasil semanal + UFs do ano mais recente |
 | `/serie-historica` | casos prováveis por semana desde 2000, Brasil ou `?uf=SP`; indicadores e totais por ano | `/gold/casos-provaveis-brasil-semanal` ou `-uf-semanal?uf=` |
 | `/mapa` | incidência por 100 mil por UF no ano (`?ano=2024`), ranking; clique abre a série da UF | `/gold/casos-provaveis-uf-semanal?epi_year=` |
+| `/qualidade-dos-dados` | classificação final e preenchimento dos campos do SINAN no ano (`?ano=2024`): indicadores do Brasil em faixas fixas (bom, atenção, grave, crítico), faixas por ano desde 2000 e tabela por UF | Brasil semanal + `/gold/casos-provaveis-uf-semanal?epi_year=` (colunas de qualidade) |
 | `/sobre` | fontes, definições e data da última geração dos dados | Brasil semanal (só a data) |
 | `/healthz` | health check, sem chamar o backend | — |
 
@@ -36,6 +37,7 @@ Todo elemento que aparece em mais de uma página, ou que encapsula um gráfico, 
 | `FilterForm` | filtros por formulário GET (UF, ano): funciona sem JS e, com JS, envia ao mudar |
 | `TimeSeriesChart` | série semanal (ECharts), com zoom e tabela alternativa |
 | `ChoroplethMap`, `RankingBars` | mapa das UFs em 6 faixas fixas e ranking em barras |
+| `QualityStrip` | faixas de qualidade por ano (um indicador por linha, um ano por célula), sem JavaScript |
 | `DataTable`, `EmptyState`, `BackendError`, `SourceNote`, `Icon` | tabela, "sem dados", indisponibilidade, fonte e data, ícone |
 
 A lógica fica fora dos componentes:
@@ -44,6 +46,7 @@ A lógica fica fora dos componentes:
 - `src/lib/filtros.ts` lê os filtros da URL.
 - `src/lib/format.ts` faz a formatação pt-BR.
 - `src/lib/classes.ts` define as faixas do mapa.
+- `src/lib/qualidade.ts` define os indicadores de qualidade, as faixas de cada um e os resumos por ano e por UF.
 
 ## Design system
 

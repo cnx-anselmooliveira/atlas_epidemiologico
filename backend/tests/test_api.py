@@ -40,6 +40,25 @@ def test_brasil(client):
     assert linhas[0]["gold_generated_at"].startswith("2026-11-17T00:00:00")
 
 
+QUALIDADE = {
+    "discarded_cases",
+    "inconclusive_cases",
+    "investigation_cases",
+    "other_cases",
+    "date_fallback_cases",
+    "place_fallback_cases",
+    "population_year",
+}
+
+
+def test_colunas_de_qualidade(client):
+    uf = client.get("/gold/casos-provaveis-uf-semanal", params={"uf": "SP"}).json()[0]
+    assert QUALIDADE | {"population_origin"} <= set(uf)
+    assert uf["population_origin"] == "estimativa"
+    brasil = client.get("/gold/casos-provaveis-brasil-semanal").json()[0]
+    assert set(brasil) >= QUALIDADE and "population_origin" not in brasil
+
+
 def test_filtro_malicioso_devolve_vazio(client):
     r = client.get("/gold/casos-provaveis-uf-semanal", params={"uf": "' OR 1=1 --"})
     assert r.status_code == 200 and r.json() == []

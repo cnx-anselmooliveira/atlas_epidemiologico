@@ -25,7 +25,7 @@ for arg in "$@"; do
   esac
 done
 if [ "${#TESTES[@]}" -eq 0 ]; then
-  TESTES=(test_dags.py test_forecast_modelo.py test_sinan_ingest.py test_argentina_ingest.py test_forecast_export.py test_etl_brasil.py
+  TESTES=(test_dags.py test_sinan_ingest.py test_argentina_ingest.py test_forecast_export.py test_etl_brasil.py
     test_ingestao_arquivo.py)
 fi
 

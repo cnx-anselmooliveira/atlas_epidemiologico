@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const PAGINAS = ['/', '/serie-historica', '/mapa', '/sobre'];
+const PAGINAS = ['/', '/serie-historica', '/mapa', '/qualidade-dos-dados', '/sobre'];
 
 test.describe('celular (360 px)', () => {
 	test.use({ viewport: { width: 360, height: 800 } });
@@ -30,6 +30,22 @@ test.describe('sem JavaScript', () => {
 		await page.getByRole('button', { name: 'Aplicar' }).click();
 		await expect(page).toHaveURL(/uf=MG/);
 		await expect(page.locator('.ds-figure__title')).toContainText('Minas Gerais');
+	});
+
+	test('qualidade dos dados: indicadores, tabela por UF e troca de ano', async ({ page }) => {
+		const resposta = await page.goto('/qualidade-dos-dados');
+		expect(resposta?.status()).toBe(200);
+		await expect(page.locator('.ds-kpi-strip')).toContainText('Sem classificação final');
+		await expect(page.locator('table').first()).toBeVisible();
+		const ano = page.locator('select[name=ano]');
+		const opcoes = await ano.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+		const atual = await ano.inputValue();
+		const outro = opcoes.find((v) => v !== atual);
+		expect(outro).toBeTruthy();
+		await ano.selectOption(outro as string);
+		await page.getByRole('button', { name: 'Aplicar' }).click();
+		await expect(page).toHaveURL(new RegExp(`ano=${outro}`));
+		await expect(page).toHaveTitle(new RegExp(`Qualidade dos dados · ${outro}`));
 	});
 });
 

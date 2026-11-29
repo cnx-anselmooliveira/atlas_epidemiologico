@@ -66,12 +66,12 @@ A motivação está em proposal.md (Why). Estado atual, observado em 2026-11-28:
      - `roles/iam.serviceAccountUser` na SA de runtime;
      - acesso pelo pool de Workload Identity `github`, com provider restrito a `assertion.repository == 'cnx-anselmooliveira/atlas_epidemiologico'`.
 
-7. **O orquestrador dispara o Job; as DAGs de modelo ficam locais.** Decisão do usuário em 28/11/2026: substituir o disparo das DAGs de modelo por um disparo do Job com todos os modelos.
+7. **O orquestrador dispara o Job.** Decisão do usuário em 28/11/2026: substituir o disparo das DAGs de modelo por um disparo do Job com todos os modelos.
    - `atlas_dengue_forecast_br`: `iniciar_execucao -> pedido_do_treino -> treinar_na_nuvem -> comparar[h] (all_done) -> algum_resultado -> exportar`.
    - `pedido_do_treino` (`@task`) monta os *overrides*: os `args` do `treinar-todos` (execução, horizontes, janela, semente, versão da gold, versão dos notebooks e prefixo do bucket), `task_count` igual ao número de horizontes e o tempo máximo por tarefa.
    - `treinar_na_nuvem`: `CloudRunExecuteJobOperator` com `deferrable=True` e `retries=0` no Job `ATLAS_TREINO_JOB` (padrão `atlas-treino-<ATLAS_ENV>-tudo`), região `CLOUD_RUN_REGION` (padrão `us-central1`). O operador põe no log os links da execução e dos logs do Cloud Run.
    - A comparação lê as runs no MLflow pelas tags, como antes; não há tarefa `resultado` por horizonte.
-   - As DAGs `atlas_forecast_<modelo>` continuam, só para disparo manual na VPS (depuração e alternativa se o Cloud Run cair). Não há variável de executor.
+   - As DAGs `atlas_forecast_<modelo>` foram removidas depois (`remove-model-dags-publish-quality-release`): um modelo isolado se treina executando o Job à mão. Não há variável de executor.
    - Alternativa descartada: executor selecionável dentro das DAGs de modelo (o desenho original).
 
 8. **Concorrência sem pool próprio.** O orquestrador tem `max_active_runs=1` e dispara uma execução do Job por run, com no máximo 4 tarefas. Isso já limita o custo e a carga no MLflow, então o pool `atlas_treino_nuvem` não é criado.
@@ -109,7 +109,7 @@ A motivação está em proposal.md (Why). Estado atual, observado em 2026-11-28:
 4. Validação completa em hml (24 runs, `compare`, exportação e notebooks no bucket) e remoção dos Jobs `-leve` e `-pesado` criados no teste.
 5. Prod: repetir 2 a 4 com `prod`, numa tag de versão.
 
-**Rollback:** disparar as DAGs de modelo à mão (treino na VPS) ou reverter o orquestrador por PR. Para fechar o MLflow, preencha `MLFLOW_ALLOWED_CIDRS`.
+**Rollback:** reverter o orquestrador por PR (as DAGs de modelo foram removidas em `remove-model-dags-publish-quality-release`). Para fechar o MLflow, preencha `MLFLOW_ALLOWED_CIDRS`.
 
 ## Open Questions
 

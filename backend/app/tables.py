@@ -31,6 +31,14 @@ _COLUNAS_SEMANA = (
     "population",
     "incidence",
     "gold_generated_at",
+    # qualidade do dado (página Qualidade dos dados): classificação final e regras de fallback
+    "discarded_cases",
+    "inconclusive_cases",
+    "investigation_cases",
+    "other_cases",
+    "date_fallback_cases",
+    "place_fallback_cases",
+    "population_year",
 )
 
 CASOS_PROVAVEIS_BRASIL_SEMANAL = GoldTable(
@@ -42,7 +50,7 @@ CASOS_PROVAVEIS_BRASIL_SEMANAL = GoldTable(
 
 CASOS_PROVAVEIS_UF_SEMANAL = GoldTable(
     table="gold_dengue_casos_provaveis_uf_semanal",
-    columns=("uf", *_COLUNAS_SEMANA),
+    columns=("uf", *_COLUNAS_SEMANA, "population_origin"),
     filters={"uf": "STRING", "epi_year": "INT64"},
     order_by=("week_start", "uf"),
 )

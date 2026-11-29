@@ -23,7 +23,7 @@
 
 ## 4. Orquestrador no Cloud Run
 
-- [x] 4.1 `atlas_dengue_forecast_br`: troca o disparo das DAGs de modelo por `pedido_do_treino` e `treinar_na_nuvem` (`CloudRunExecuteJobOperator` adiável, `retries=0`, Job `ATLAS_TREINO_JOB`, região `CLOUD_RUN_REGION`, uma tarefa por horizonte), mantendo `comparar`, `algum_resultado` e `exportar`; as DAGs de modelo continuam para uso manual. Variáveis `ATLAS_TREINO_JOB`, `CLOUD_RUN_REGION` e `ATLAS_NOTEBOOKS_GCS` no stack e no `.env.example`. Verificar com `test_dags.py` (forma da DAG, operador, argumentos do Job) no CI e com a DAG lida em hml sem erro de importação.
+- [x] 4.1 `atlas_dengue_forecast_br`: troca o disparo das DAGs de modelo por `pedido_do_treino` e `treinar_na_nuvem` (`CloudRunExecuteJobOperator` adiável, `retries=0`, Job `ATLAS_TREINO_JOB`, região `CLOUD_RUN_REGION`, uma tarefa por horizonte), mantendo `comparar`, `algum_resultado` e `exportar`; as DAGs de modelo ficaram para uso manual (removidas depois em `remove-model-dags-publish-quality-release`). Variáveis `ATLAS_TREINO_JOB`, `CLOUD_RUN_REGION` e `ATLAS_NOTEBOOKS_GCS` no stack e no `.env.example`. Verificar com `test_dags.py` (forma da DAG, operador, argumentos do Job) no CI e com a DAG lida em hml sem erro de importação.
 - [x] 4.2 Documentar em `airflow/README.md` o treino no Cloud Run (grafo, Job, versões, notebooks no bucket, credencial, logs, como repetir) e as DAGs de modelo como treino manual na VPS. Verificar que o texto bate com os testes de DAG.
 
 ## 5. Configuração do GCP (com o usuário, via `gcloud`)

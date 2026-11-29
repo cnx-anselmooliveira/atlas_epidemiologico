@@ -44,9 +44,9 @@ export const SECOES: readonly Secao[] = [
 	{
 		id: 'qualidade-dos-dados',
 		titulo: 'Qualidade dos dados',
-		descricao: 'Cobertura, atraso de notificação e preenchimento dos campos do SINAN.',
+		descricao: 'Classificação final das notificações e preenchimento da data dos sintomas e da UF de residência no SINAN.',
 		href: '/qualidade-dos-dados',
-		status: 'em-breve',
+		status: 'disponivel',
 		icone: 'database',
 	},
 	{

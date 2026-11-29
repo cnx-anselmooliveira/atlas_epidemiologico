@@ -46,8 +46,8 @@ x-airflow-env: &airflow-env
   MLFLOW_TRACKING_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:?}
   GCP_PROJECT: ${GCP_PROJECT:-ppgcc-dengue-project}
   # Chave da service account de treino: Docker secret montado como arquivo, nunca o conteúdo
-  # threads por tarefa de treino (VPS de 4 CPUs; o pool atlas_treino limita os pesados). 1 desde o OOM
-  # global de 28/11/2026: com 2, os processos do joblib da busca do SVR passavam da memória livre do nó
+  # threads do venv de ML nas tarefas do Airflow (o treino roda no Cloud Run). 1 desde o OOM global de
+  # 28/11/2026, quando o treino ainda rodava na VPS e a busca do SVR passou da memória livre do nó
   ATLAS_THREADS: ${ATLAS_THREADS:-1}
   # Treino dos modelos no Cloud Run (atlas_dengue_forecast_br): o Job, a região dele e onde ficam os
   # notebooks executados. A credencial é a mesma do BigQuery (training_sa), com permissão de executar o Job.

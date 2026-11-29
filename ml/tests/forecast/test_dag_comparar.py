@@ -1,7 +1,6 @@
-"""Tarefas das DAGs de previsão que rodam no venv do atlas_ml: a comparação e o treino.
+"""Tarefa de comparação do orquestrador (`atlas_dengue_forecast_br`), que roda no venv do atlas_ml.
 
-A comparação é do orquestrador (`atlas_dengue_forecast_br`); o treino, das DAGs de modelo
-(`atlas_forecast_<modelo>`, montadas por `atlas_ingest/forecast_modelo.py`).
+O treino roda no Cloud Run (`atlas-ml treinar-todos`, testado em test_treinar_todos.py).
 
 O Airflow copia o corpo de cada `@task.external_python` para o venv do atlas_ml, então o corpo é
 autocontido. Aqui as funções são extraídas do arquivo da DAG (sem importar o Airflow) e executadas
@@ -19,7 +18,6 @@ from atlas_ml.tracking import atlas_run
 
 DAGS = Path(__file__).resolve().parents[3] / "airflow" / "dags"
 ORQUESTRADOR = DAGS / "atlas_dengue_forecast_br.py"
-FABRICA = DAGS / "atlas_ingest" / "forecast_modelo.py"
 EXPERIMENTO = "dengue-forecast-br"
 
 
@@ -87,40 +85,3 @@ def test_comparar_respeita_o_experimento_configurado(tracking_uri, monkeypatch):
     monkeypatch.setenv("ATLAS_FORECAST_EXPERIMENT", "sandbox")
     with pytest.raises(ValueError, match="Experimento atlas/sandbox não existe"):
         tarefa("comparar")(1, "exec1")
-
-
-def test_treinar_executa_o_notebook_do_modelo_com_os_parametros_da_tarefa(monkeypatch):
-    chamadas = []
-
-    def falso(model, params, out_dir, name, expected_sha=None):
-        chamadas.append((model, params, out_dir, name, expected_sha))
-        return {"run_id": f"run-{model}"}
-
-    monkeypatch.setattr("atlas_ml.forecast.notebook.run_model_notebook", falso)
-    treinar = tarefa("treinar", FABRICA)
-    assert treinar("catboost", 2, "exec1", 12, 42, "/tmp/atlas/exec1", "sha1", "gold@x", "") == "run-catboost"
-    modelo, params, out_dir, nome, sha = chamadas[-1]
-    assert (modelo, nome, out_dir, sha) == ("catboost", "train-catboost-h2", "/tmp/atlas/exec1", "sha1")
-    assert params == {
-        "horizon": 2,
-        "window": 12,
-        "seed": 42,
-        "pipeline_run": "exec1",
-        "data_version_esperada": "gold@x",
-        "fonte": "",
-    }
-    # o ensemble recebe as runs das três bases
-    treinar(
-        "ensemble",
-        1,
-        "exec1",
-        12,
-        42,
-        "/tmp/atlas/exec1",
-        "sha1",
-        "gold@x",
-        "p.d.t",
-        {"catboost": "a", "svr": "b"},
-    )
-    _, params, *_ = chamadas[-1]
-    assert params["base_runs"] == {"catboost": "a", "svr": "b"} and params["fonte"] == "p.d.t"

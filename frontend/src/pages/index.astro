@@ -10,6 +10,7 @@ import { nomeDaUf } from '../data/ufs';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { formatarDecimal, formatarInteiro, formatarSemana, formatarTaxa } from '../lib/format';
 import { melhorModelo, modeloPorId } from '../lib/forecast';
+import { qualidadePorAno, rotuloNivel } from '../lib/qualidade';
 import { incidenciaPorUf, totaisPorAno, ultimaSemana } from '../lib/series';
 import { forecast } from '../lib/server/forecast';
 import { gold } from '../lib/server/gold';
@@ -22,7 +23,7 @@ const dados = await carregar(
 		const brasil = await g.serieBrasil();
 		const ultima = ultimaSemana(brasil);
 		const ufs = ultima ? await g.ufsDoAno(ultima.epi_year) : [];
-		return { ultima, ano: totaisPorAno(brasil).at(-1), maior: incidenciaPorUf(ufs)[0] };
+		return { ultima, ano: totaisPorAno(brasil).at(-1), maior: incidenciaPorUf(ufs)[0], qualidade: qualidadePorAno(brasil).at(-1) };
 	},
 	{ status503: false }, // a página inicial segue útil sem os números
 );
@@ -53,6 +54,12 @@ const destaques: Record<string, Destaque | undefined> = {
 		valor: nomeDaUf(dados.maior.uf),
 		detalhe: `${formatarTaxa(dados.maior.incidencia)} casos por 100 mil habitantes`,
 	},
+	// a data dos sintomas substituída não depende do encerramento das investigações (vale no ano corrente)
+	'qualidade-dos-dados': (dados?.qualidade?.disponivel && {
+		rotulo: `Data dos sintomas substituída em ${dados.qualidade.ano}`,
+		valor: `${formatarTaxa(dados.qualidade.pct['data-substituida'])}%`,
+		detalhe: `das notificações no Brasil · faixa ${rotuloNivel(dados.qualidade.nivel['data-substituida']).toLowerCase()}`,
+	}) || undefined,
 };
 ---
 

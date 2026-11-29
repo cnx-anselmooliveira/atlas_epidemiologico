@@ -18,7 +18,7 @@ O CI SHALL publicar a imagem `atlas-epidemiologia-ml-train` com as dependências
 - **THEN** a imagem de treino não é reconstruída
 
 ### Requirement: Treino de um modelo num horizonte pela linha de comando
-A imagem SHALL treinar um modelo num horizonte com um único comando, com os mesmos parâmetros que a DAG de modelo usa: modelo, horizonte, janela, semente, fonte, `pipeline_run`, versão da gold esperada, versão dos notebooks e, no ensemble, as runs de base. O comando SHALL terminar com código 0 só se a run foi registrada no MLflow com o notebook executado anexado.
+A imagem SHALL treinar um modelo num horizonte com um único comando, com os mesmos parâmetros que o orquestrador usa: modelo, horizonte, janela, semente, fonte, `pipeline_run`, versão da gold esperada, versão dos notebooks e, no ensemble, as runs de base. O comando SHALL terminar com código 0 só se a run foi registrada no MLflow com o notebook executado anexado.
 
 #### Scenario: Treino concluído
 - **WHEN** o container roda o SVR no horizonte 1 com um `pipeline_run`
@@ -85,13 +85,6 @@ O orquestrador da previsão SHALL treinar os seis modelos disparando o Job de tr
 #### Scenario: Espera longa
 - **WHEN** o treino leva mais de uma hora no Cloud Run
 - **THEN** durante a espera a tarefa fica adiada e não ocupa vaga de execução do Airflow
-
-### Requirement: Treino local preservado nas DAGs de modelo
-As DAGs de modelo SHALL continuar disponíveis para disparo manual, treinando na VPS como antes desta mudança, para depuração e como alternativa se o Cloud Run estiver indisponível.
-
-#### Scenario: Depuração de um modelo
-- **WHEN** a DAG do SVR é disparada à mão com `horizons=[1]`
-- **THEN** o treino roda no Airflow da VPS e registra a run no MLflow, sem comparar nem exportar
 
 ### Requirement: Imagem dos Jobs atualizada pelo CI
 Depois de publicar a imagem de treino de um ambiente, o CI SHALL apontar o Job desse ambiente para ela, fixada pelo digest, autenticando-se no GCP sem chave guardada no GitHub. O deploy de `hml` SHALL NOT alterar o Job de prod.

@@ -47,7 +47,6 @@ As tarefas herdam o ambiente do container (`MLFLOW_TRACKING_URI`, `ATLAS_ENV`, `
 | `dbt_brasil` | disparada (ou manual) | Modelagem dbt pelo **Cosmos**, `seed → bronze → silver → gold`, uma tarefa por model com os testes logo depois, só se a bronze do SINAN for mais nova que a gold (ou com `forcar_dbt`) |
 | `process_dbt_docs_atlas` | manual | Gera o dbt docs (`index.html`, `manifest.json`, `catalog.json`) e publica em `gs://ppgcc-bucket/dbt_docs/<ATLAS_ENV>/`; o Airflow mostra no menu de dbt docs |
 | `atlas_dengue_forecast_br` | disparada pela `etl_brasil` (ou manual) | **Orquestrador** da previsão de dengue por UF em 4 horizontes: `iniciar_execucao → pedido_do_treino → treinar_na_nuvem (Cloud Run Job, os seis modelos) → comparar por horizonte → exportar`. Fixa a versão da gold e a dos notebooks, dispara o Job `atlas-treino-<ambiente>-tudo` uma vez (uma tarefa por horizonte) e espera no triggerer. A comparação é código desta DAG, e a exportação só é disparada se algum horizonte teve modelo. Parâmetros opcionais `window`, `horizons`, `seed` e `fonte` (vazio = gold completa). Detalhes em [Treino no Cloud Run](#treino-no-cloud-run-orquestrador) |
-| `atlas_forecast_<modelo>` (seis) | manual (o orquestrador não as usa mais) | Treina **um** modelo na VPS (`baseline_bayes`, `chronos`, `catboost`, `svr`, `lstm` ou `ensemble`) nos horizontes pedidos e registra no MLflow como `atlas-br-<modelo>-h<H>`. Sozinha, não compara nem exporta. Nasce despausada |
 
 ### etl_brasil (fluxo diário do Brasil)
 
@@ -63,7 +62,7 @@ ingestao_sinan ─► modelagem_dbt ─► decidir_treino ─► treino_previsao
   - treino: se a versão atual da gold não é a `atlas.data_version` dos 24 modelos vigentes (alias do ambiente) no MLflow, ou se falta algum.
 - **Forçar:** dispare a `etl_brasil` com `{"forcar_dbt": true}` ou `{"forcar_treino": true}`; ou dispare cada DAG sozinha.
 - **Falha:** as etapas seguintes não rodam e a `etl_brasil` fica com falha; o site continua com a gold e as previsões anteriores.
-- **Recursos (VPS de hml):** pool `atlas_treino` com 2 vagas (criado pelo `init.sh`; LSTM, Bayesiano e Chronos ocupam as duas), `ATLAS_THREADS=1`, scheduler limitado a 3 CPUs e 3,5 GB no stack.
+- **Recursos:** o treino roda no Cloud Run (ver [Treino no Cloud Run](#treino-no-cloud-run-orquestrador)); na VPS, `ATLAS_THREADS=1`, scheduler limitado a 3 CPUs e 3,5 GB no stack.
 
 ### ingestao_sinan_brasil e dbt_brasil (sync do SINAN + Cosmos)
 
@@ -135,26 +134,13 @@ atlas_dengue_forecast_br
 - **Logs:** `pedido_do_treino` mostra o Job e os argumentos; `treinar_na_nuvem` traz os links da execução e dos logs no Cloud Run, onde fica o log de cada modelo (linha `concluído`/`FALHOU` e, no fim, o resumo com o tempo de cada um).
 - **Repetir:** dispare a DAG de novo (`retries` 0 no treino: limpar só a tarefa treinaria tudo outra vez com o mesmo `pipeline_run`).
 
-### DAGs de previsão (uma por modelo, treino na VPS)
+### Treinar um modelo isolado
 
-Fora do processo completo, que usa o Cloud Run: servem para treinar ou depurar um modelo na VPS, à mão.
+Não há mais DAGs por modelo (`atlas_forecast_<modelo>`): o treino só roda no Cloud Run, pelo orquestrador. Para repetir ou depurar um modelo ou horizonte, execute o Job à mão, sem comparar nem exportar (o `^;^` troca o separador do `gcloud`, porque a lista de modelos tem vírgula):
 
-Cada uma é montada por `dags/atlas_ingest/forecast_modelo.py` (um arquivo `dags/atlas_forecast_<modelo>.py` por modelo, que só chama a fábrica).
-
-```
-atlas_forecast_<modelo>
-  configuracao → lista_de_horizontes → iniciar
-    → horizonte[h]: [bases →] treinar        (um grupo por horizonte; um que falha não para os outros)
-    → concluir (falha se algum horizonte falhou) e limpar (sempre)
+```sh
+gcloud run jobs execute atlas-treino-hml-tudo --region us-central1 --tasks 1 \
+  --args="^;^treinar-todos;--pipeline-run;depurar-svr;--horizontes;1;--modelos;svr"
 ```
 
-- **Treino:** cada `horizonte.treinar` executa o notebook do modelo (`ml/notebooks/<modelo>/<modelo>.ipynb`, papermill, lido de `ATLAS_NOTEBOOKS_DIR`), no pool `atlas_treino`: LSTM, bayesiano e Chronos ocupam as 2 vagas (um pesado por vez), os demais 1, até 3 h por treino. Os arquivos ficam em `ATLAS_PIPELINE_DIR/<pipeline_run>/<modelo>/` (padrão `/tmp/atlas`), e o notebook executado vira artefato da run.
-- **Parâmetros (todos opcionais):** `horizons` (1 a 4, padrão todos), `window` (12), `seed` (42), `fonte` (vazio = gold do ambiente) e, preenchidos pelo orquestrador, `pipeline_run`, `data_version` e `notebook_sha`.
-- **Disparo pelo orquestrador:** run `<run_id do orquestrador>__<modelo>`, com a conf da execução. Todas as runs do MLflow levam o mesmo `atlas.pipeline_run`, e os notebooks falham se a gold ou o notebook mudarem no meio.
-- **Disparo isolado (à mão):** treina e registra, **sem comparar nem exportar**. O `pipeline_run` é o `run_id` da própria DAG, e as versões são as atuais. Serve para repetir ou depurar um modelo; por exemplo, o SVR só no horizonte 1:
-  ```json
-  {"horizons": [1]}
-  ```
-- **Ensemble:** a tarefa `horizonte.bases` busca no MLflow as runs concluídas de CatBoost, SVR e LSTM daquele horizonte: as do mesmo `pipeline_run` quando vem do orquestrador; sozinha, as mais recentes com a mesma versão da gold. Se faltar alguma, o horizonte falha dizendo qual modelo treinar antes.
-- **Despausadas ao nascer:** as seis nascem despausadas (`is_paused_upon_creation=False`).
-- **Logs:** `iniciar` mostra as versões (recebidas ou lidas agora) e o notebook; `horizonte.treinar[h]` mostra os parâmetros, a duração, as métricas de teste, a run e a versão registrada; `horizonte.bases[h]` mostra as runs escolhidas, com janela e semente.
+A run fica no MLflow do ambiente, e o notebook executado no bucket (`ATLAS_NOTEBOOKS_GCS`). Detalhes da imagem e dos comandos em `ml/README.md`.
