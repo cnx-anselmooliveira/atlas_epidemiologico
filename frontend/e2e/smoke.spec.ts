@@ -53,6 +53,8 @@ test('gráfico da série montado, com tooltip', async ({ page }) => {
 	await page.goto('/serie-historica', { waitUntil: 'networkidle' });
 	const figura = page.locator('figure[data-grafico="serie-semanal"]');
 	await expect(figura).toHaveAttribute('data-enhanced', 'true');
+	// o gráfico pode estar abaixo da dobra (o topo tem o seletor de país): rolar antes de mover o mouse
+	await figura.locator('.ds-figure__plot').scrollIntoViewIfNeeded();
 	const caixa = (await figura.locator('.ds-figure__plot').boundingBox())!;
 	await page.mouse.move(caixa.x + caixa.width * 0.6, caixa.y + caixa.height * 0.4);
 	await expect(page.locator('.ds-chart-tooltip').first()).toContainText('Casos prováveis');
