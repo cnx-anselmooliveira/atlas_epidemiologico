@@ -2,6 +2,8 @@
 
     /gold/{pais}/casos-semanal          ?epi_year=
     /gold/{pais}/casos-regiao-semanal   ?regiao=&epi_year=
+    /gold/{pais}/casos-regiao-anual     ?regiao=&epi_year=
+    /gold/{pais}/perfil                 ?regiao=&epi_year=
 
 `pais` é o código ISO 3166-1 alfa-2 em minúsculas (br, ar). Um país sem dados publicados recebe
 404 antes de qualquer consulta. A região vem na coluna `uf` (UF no Brasil, província ISO 3166-2:AR
@@ -63,3 +65,35 @@ def casos_regiao_semanal(
     """Região × semana epidemiológica, ordenado por semana e região (código na coluna `uf`)."""
     filtros = {"uf": regiao, "epi_year": epi_year}
     return _json(consultar_json(series.regiao, filtros, limit, offset, repo, cache, settings))
+
+
+@router.get("/{pais}/casos-regiao-anual")
+def casos_regiao_anual(
+    series: SeriesPais = Depends(series_do_pais),
+    regiao: str | None = None,
+    epi_year: int | None = None,
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    offset: int = Query(0, ge=0),
+    repo: GoldRepository = Depends(get_repo),
+    cache: Cache = Depends(get_cache),
+    settings: Settings = Depends(get_settings),
+):
+    """Região × ano epidemiológico (soma das semanas), com as colunas de gravidade que o país publica."""
+    filtros = {"uf": regiao, "epi_year": epi_year}
+    return _json(consultar_json(series.anual, filtros, limit, offset, repo, cache, settings))
+
+
+@router.get("/{pais}/perfil")
+def perfil(
+    series: SeriesPais = Depends(series_do_pais),
+    regiao: str | None = None,
+    epi_year: int | None = None,
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    offset: int = Query(0, ge=0),
+    repo: GoldRepository = Depends(get_repo),
+    cache: Cache = Depends(get_cache),
+    settings: Settings = Depends(get_settings),
+):
+    """Casos do ano por região, faixa etária e sexo (`sex` nulo quando a fonte não publica o sexo)."""
+    filtros = {"uf": regiao, "epi_year": epi_year}
+    return _json(consultar_json(series.perfil, filtros, limit, offset, repo, cache, settings))

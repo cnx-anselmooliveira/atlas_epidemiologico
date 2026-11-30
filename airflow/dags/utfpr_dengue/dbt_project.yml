@@ -101,6 +101,8 @@ models:
       gold_dengue_brasil_demographics: {+tags: [brasil]}
       gold_dengue_casos_provaveis_brasil_semanal: {+tags: [brasil]}
       gold_dengue_casos_provaveis_uf_semanal: {+tags: [brasil]}
+      gold_dengue_casos_uf_anual: {+tags: [brasil]}
+      gold_dengue_perfil_casos_brasil: {+tags: [brasil]}
       gold_dengue_data_quality: {+tags: [brasil]}
       gold_dengue_epi_curve_weekly: {+tags: [brasil]}
       gold_dengue_growth_wow_country: {+tags: [brasil]}

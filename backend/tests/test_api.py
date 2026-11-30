@@ -160,5 +160,38 @@ def test_rotas_antigas_do_brasil_iguais_as_novas(client):
     assert antiga == client.get("/gold/br/casos-regiao-semanal", params={"regiao": "SP"}).content
 
 
+def test_ranking_anual_de_um_ano(client):
+    linhas = client.get("/gold/br/casos-regiao-anual", params={"epi_year": 2024}).json()
+    assert [(x["uf"], x["probable_cases"], x["deaths"]) for x in linhas] == [("MG", 1200, 5), ("SP", 900, 3)]
+    assert {"case_fatality_pct", "incidence", "population"} <= set(linhas[0])
+    ar = client.get("/gold/ar/casos-regiao-anual", params={"regiao": "N"}).json()
+    assert ar[0]["province_name"] == "Misiones" and "deaths" not in ar[0]  # a fonte não publica óbitos
+
+
+def test_perfil_com_e_sem_sexo(client):
+    br = client.get("/gold/br/perfil", params={"epi_year": 2024, "regiao": "SP"}).json()
+    assert {x["sex"] for x in br} == {"F", "M"} and sum(x["probable_cases"] for x in br) == 900
+    ar = client.get("/gold/ar/perfil", params={"epi_year": 2024}).json()
+    assert [x["age_group_code"] for x in ar] == ["03", "04"]
+    assert {x["sex"] for x in ar} == {None}
+
+
+def test_anual_e_perfil_de_pais_indisponivel_sem_consulta(client, repo):
+    for caminho in ("/gold/py/casos-regiao-anual", "/gold/py/perfil"):
+        assert client.get(caminho).status_code == 404, caminho
+    assert repo.consultas == 0
+
+
+def test_anual_e_perfil_no_cache_por_geracao(client, repo, redis_fake):
+    for _ in range(2):
+        client.get("/gold/br/perfil", params={"epi_year": 2024})
+        client.get("/gold/br/casos-regiao-anual", params={"epi_year": 2024})
+    assert repo.consultas == 2
+    repo.geracoes["gold_dengue_perfil_casos_brasil"] = "g2"
+    redis_fake.delete("atlas:gen:gold_dengue_perfil_casos_brasil")
+    client.get("/gold/br/perfil", params={"epi_year": 2024})
+    assert repo.consultas == 3
+
+
 def test_so_get(client):
     assert client.post("/gold/casos-provaveis-brasil-semanal").status_code == 405

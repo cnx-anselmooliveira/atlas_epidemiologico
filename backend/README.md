@@ -13,7 +13,16 @@ API HTTP **somente leitura** que serve as tabelas gold do BigQuery ao site (`fro
 |---|---|---|---|
 | `GET /gold/casos-provaveis-brasil-semanal` | `gold_dengue_casos_provaveis_brasil_semanal` | `epi_year` | `week_start` |
 | `GET /gold/casos-provaveis-uf-semanal` | `gold_dengue_casos_provaveis_uf_semanal` | `uf`, `epi_year` | `week_start`, `uf` |
+| `GET /gold/{pais}/casos-semanal` | nacional do país | `epi_year` | `week_start` |
+| `GET /gold/{pais}/casos-regiao-semanal` | por região do país | `regiao`, `epi_year` | `week_start`, `uf` |
+| `GET /gold/{pais}/casos-regiao-anual` | `gold_dengue_casos_uf_anual` (br) · `gold_dengue_casos_provincia_anual_argentina` (ar) | `regiao`, `epi_year` | `epi_year`, `uf` |
+| `GET /gold/{pais}/perfil` | `gold_dengue_perfil_casos_brasil` (br) · `gold_dengue_perfil_casos_argentina` (ar) | `regiao`, `epi_year` | `epi_year`, `uf`, sexo/faixa |
 | `GET /health` | — | — | — |
+
+Rotas por país (`{pais}` = `br` ou `ar`; outro valor é 404 antes de qualquer consulta). O filtro `regiao` é a coluna `uf`: UF no Brasil, província ISO 3166-2:AR sem prefixo na Argentina. As colunas seguem a fonte de cada país:
+- **Brasil:** casos prováveis (`probable_cases`) com gravidade (`alarm_cases`, `severe_cases`, `deaths`); a série anual traz também `case_fatality_pct` (óbitos / prováveis, em %), e o perfil vem por `sex` (`M`, `F`, `I`) e `age_band`.
+- **Argentina:** casos confirmados (`confirmed_cases`) e gestantes, sem gravidade nem óbitos; o perfil vem por `age_group_code`/`age_band` da fonte, com `sex` nulo.
+- A série anual é a soma das semanas da série semanal, e o perfil somado num ano é igual aos casos do ano (testes do dbt).
 
 Regras das rotas `/gold/*`:
 - `limit` tem padrão 200 e máximo 1000; acima disso, a resposta é 422.

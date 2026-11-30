@@ -86,18 +86,94 @@ CASOS_PROVINCIA_SEMANAL_ARGENTINA = GoldTable(
 )
 
 
+# --- totais anuais por região (soma das semanas; telas de análise: ranking e letalidade) ---
+_POPULACAO_ANUAL = ("population", "population_year", "population_origin", "incidence", "gold_generated_at")
+
+CASOS_UF_ANUAL = GoldTable(
+    table="gold_dengue_casos_uf_anual",
+    columns=(
+        "uf",
+        "epi_year",
+        "weeks",
+        "notified_cases",
+        "probable_cases",
+        "confirmed_cases",
+        "alarm_cases",
+        "severe_cases",
+        "deaths",
+        "case_fatality_pct",
+        *_POPULACAO_ANUAL,
+    ),
+    filters={"uf": "STRING", "epi_year": "INT64"},
+    order_by=("epi_year", "uf"),
+)
+
+CASOS_PROVINCIA_ANUAL_ARGENTINA = GoldTable(
+    table="gold_dengue_casos_provincia_anual_argentina",
+    columns=(
+        "uf",
+        "province_name",
+        "epi_year",
+        "weeks",
+        "confirmed_cases",
+        "pregnancy_cases",
+        *_POPULACAO_ANUAL,
+    ),
+    filters={"uf": "STRING", "epi_year": "INT64"},
+    order_by=("epi_year", "uf"),
+)
+
+# --- perfil dos casos por faixa etária e sexo (sexo nulo quando a fonte não publica) ---
+PERFIL_CASOS_BRASIL = GoldTable(
+    table="gold_dengue_perfil_casos_brasil",
+    columns=(
+        "epi_year",
+        "uf",
+        "sex",
+        "age_band",
+        "probable_cases",
+        "alarm_cases",
+        "severe_cases",
+        "deaths",
+        "gold_generated_at",
+    ),
+    filters={"uf": "STRING", "epi_year": "INT64"},
+    order_by=("epi_year", "uf", "sex", "age_band"),
+)
+
+PERFIL_CASOS_ARGENTINA = GoldTable(
+    table="gold_dengue_perfil_casos_argentina",
+    columns=("epi_year", "uf", "sex", "age_group_code", "age_band", "confirmed_cases", "gold_generated_at"),
+    filters={"uf": "STRING", "epi_year": "INT64"},
+    order_by=("epi_year", "uf", "age_group_code"),
+)
+
+
 @dataclass(frozen=True)
 class SeriesPais:
-    """As duas séries de casos de um país: o país inteiro e por região (UF, província...)."""
+    """As séries de casos de um país: o país inteiro e por região (UF, província...) por semana,
+    os totais anuais por região e o perfil por faixa etária e sexo."""
 
     nacional: GoldTable
     regiao: GoldTable
+    anual: GoldTable
+    perfil: GoldTable
 
 
 # Países com dados publicados (códigos ISO 3166-1 alfa-2 em minúsculas). Outro código é 404, sem consulta.
 PAISES = {
-    "br": SeriesPais(nacional=CASOS_PROVAVEIS_BRASIL_SEMANAL, regiao=CASOS_PROVAVEIS_UF_SEMANAL),
-    "ar": SeriesPais(nacional=CASOS_ARGENTINA_SEMANAL, regiao=CASOS_PROVINCIA_SEMANAL_ARGENTINA),
+    "br": SeriesPais(
+        nacional=CASOS_PROVAVEIS_BRASIL_SEMANAL,
+        regiao=CASOS_PROVAVEIS_UF_SEMANAL,
+        anual=CASOS_UF_ANUAL,
+        perfil=PERFIL_CASOS_BRASIL,
+    ),
+    "ar": SeriesPais(
+        nacional=CASOS_ARGENTINA_SEMANAL,
+        regiao=CASOS_PROVINCIA_SEMANAL_ARGENTINA,
+        anual=CASOS_PROVINCIA_ANUAL_ARGENTINA,
+        perfil=PERFIL_CASOS_ARGENTINA,
+    ),
 }
 
 # --- previsões (dataset forecast, mantido pela DAG process_forecast_export_atlas) ---
@@ -167,6 +243,10 @@ TABELAS = (
     CASOS_PROVAVEIS_UF_SEMANAL,
     CASOS_ARGENTINA_SEMANAL,
     CASOS_PROVINCIA_SEMANAL_ARGENTINA,
+    CASOS_UF_ANUAL,
+    CASOS_PROVINCIA_ANUAL_ARGENTINA,
+    PERFIL_CASOS_BRASIL,
+    PERFIL_CASOS_ARGENTINA,
     FORECAST_MODELS,
     FORECAST_METRICS_UF,
     FORECAST_PREDICTIONS,
