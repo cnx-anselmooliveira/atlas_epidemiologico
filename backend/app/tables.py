@@ -55,6 +55,51 @@ CASOS_PROVAVEIS_UF_SEMANAL = GoldTable(
     order_by=("week_start", "uf"),
 )
 
+# --- Argentina: casos confirmados (a fonte publica confirmados, não prováveis); a região é a
+# província, no código ISO 3166-2:AR sem prefixo, na coluna `uf` como no Brasil ---
+_COLUNAS_SEMANA_ARGENTINA = (
+    "week_start",
+    "epi_year",
+    "epi_week",
+    "confirmed_cases",
+    "pregnancy_cases",
+    "population",
+    "population_year",
+    "population_origin",
+    "incidence",
+    "gold_generated_at",
+)
+
+CASOS_ARGENTINA_SEMANAL = GoldTable(
+    table="gold_dengue_casos_argentina_semanal",
+    # unknown_province_cases: casos sem província, que entram só no total nacional
+    columns=(*_COLUNAS_SEMANA_ARGENTINA, "unknown_province_cases"),
+    filters={"epi_year": "INT64"},
+    order_by=("week_start",),
+)
+
+CASOS_PROVINCIA_SEMANAL_ARGENTINA = GoldTable(
+    table="gold_dengue_casos_provincia_semanal_argentina",
+    columns=("uf", "province_name", *_COLUNAS_SEMANA_ARGENTINA),
+    filters={"uf": "STRING", "epi_year": "INT64"},
+    order_by=("week_start", "uf"),
+)
+
+
+@dataclass(frozen=True)
+class SeriesPais:
+    """As duas séries de casos de um país: o país inteiro e por região (UF, província...)."""
+
+    nacional: GoldTable
+    regiao: GoldTable
+
+
+# Países com dados publicados (códigos ISO 3166-1 alfa-2 em minúsculas). Outro código é 404, sem consulta.
+PAISES = {
+    "br": SeriesPais(nacional=CASOS_PROVAVEIS_BRASIL_SEMANAL, regiao=CASOS_PROVAVEIS_UF_SEMANAL),
+    "ar": SeriesPais(nacional=CASOS_ARGENTINA_SEMANAL, regiao=CASOS_PROVINCIA_SEMANAL_ARGENTINA),
+}
+
 # --- previsões (dataset forecast, mantido pela DAG process_forecast_export_atlas) ---
 # Só as visões forecast_current_*: a run vigente de cada modelo e horizonte.
 FORECAST_MODELS = GoldTable(
@@ -120,6 +165,8 @@ FORECAST_FIGURES = GoldTable(
 TABELAS = (
     CASOS_PROVAVEIS_BRASIL_SEMANAL,
     CASOS_PROVAVEIS_UF_SEMANAL,
+    CASOS_ARGENTINA_SEMANAL,
+    CASOS_PROVINCIA_SEMANAL_ARGENTINA,
     FORECAST_MODELS,
     FORECAST_METRICS_UF,
     FORECAST_PREDICTIONS,

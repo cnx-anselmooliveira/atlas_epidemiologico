@@ -127,5 +127,38 @@ def test_bigquery_fora(client, repo):
     assert r.status_code == 503 and "indisponíveis" in r.json()["detail"]
 
 
+def test_argentina_por_provincia_e_ano(client):
+    r = client.get("/gold/ar/casos-regiao-semanal", params={"regiao": "N", "epi_year": 2024})
+    assert r.status_code == 200
+    linhas = r.json()
+    assert [(x["uf"], x["province_name"], x["epi_year"]) for x in linhas] == [("N", "Misiones", 2024)] * 2
+    assert {"confirmed_cases", "population", "incidence", "population_year"} <= set(linhas[0])
+    assert "probable_cases" not in linhas[0]  # a Argentina publica confirmados
+
+
+def test_argentina_inteira_com_casos_sem_provincia(client):
+    linhas = client.get("/gold/ar/casos-semanal").json()
+    assert len(linhas) == 3 and "uf" not in linhas[0]
+    assert linhas[0]["unknown_province_cases"] == 1
+
+
+def test_pais_indisponivel_404_sem_consulta(client, repo):
+    for caminho in ("/gold/py/casos-semanal", "/gold/py/casos-regiao-semanal", "/gold/BR/casos-semanal"):
+        r = client.get(caminho)
+        assert r.status_code == 404 and "não disponível" in r.json()["detail"], caminho
+    assert repo.consultas == 0
+
+
+def test_rotas_antigas_do_brasil_iguais_as_novas(client):
+    pares = [
+        ("/gold/casos-provaveis-brasil-semanal", "/gold/br/casos-semanal", {"epi_year": 2024}),
+        ("/gold/casos-provaveis-uf-semanal", "/gold/br/casos-regiao-semanal", {"epi_year": 2024}),
+    ]
+    for antiga, nova, params in pares:
+        assert client.get(antiga, params=params).content == client.get(nova, params=params).content
+    antiga = client.get("/gold/casos-provaveis-uf-semanal", params={"uf": "SP"}).content
+    assert antiga == client.get("/gold/br/casos-regiao-semanal", params={"regiao": "SP"}).content
+
+
 def test_so_get(client):
     assert client.post("/gold/casos-provaveis-brasil-semanal").status_code == 405

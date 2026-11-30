@@ -83,12 +83,44 @@ def repo():
         {k: v for k, v in _semana(None, d, a, s, i).items() if k != "uf"}
         for i, (d, a, s) in enumerate(semanas)
     ]
+    provincias = [
+        _semana_argentina(uf, nome, d, a, s, i * 10 + n)
+        for n, (uf, nome) in enumerate([("N", "Misiones"), ("X", "Córdoba")])
+        for i, (d, a, s) in enumerate(semanas)
+    ]
+    so_do_pais = {"uf", "province_name"}
+    argentina = [
+        {
+            **{k: v for k, v in _semana_argentina(None, None, d, a, s, i).items() if k not in so_do_pais},
+            "unknown_province_cases": 1,
+        }
+        for i, (d, a, s) in enumerate(semanas)
+    ]
     return FakeRepo(
         {
             "gold_dengue_casos_provaveis_uf_semanal": ufs,
             "gold_dengue_casos_provaveis_brasil_semanal": brasil,
+            "gold_dengue_casos_provincia_semanal_argentina": provincias,
+            "gold_dengue_casos_argentina_semanal": argentina,
         }
     )
+
+
+def _semana_argentina(uf, nome, inicio, ano, semana, casos):
+    return {
+        "uf": uf,
+        "province_name": nome,
+        "week_start": inicio,
+        "epi_year": ano,
+        "epi_week": semana,
+        "confirmed_cases": casos,
+        "pregnancy_cases": 0,
+        "population": 2000,
+        "population_year": ano,
+        "population_origin": "projecao_indec",
+        "incidence": casos / 2000 * 100000,
+        "gold_generated_at": dt.datetime(2026, 11, 29, tzinfo=dt.UTC),
+    }
 
 
 @pytest.fixture

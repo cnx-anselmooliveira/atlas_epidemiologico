@@ -20,7 +20,7 @@ from app.cache import Cache
 from app.config import Settings, get_settings
 from app.figures import FigureStore
 from app.repository import GoldRepository, criar_cliente
-from app.routers import casos_provaveis, forecast
+from app.routers import casos, casos_provaveis, forecast
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +58,7 @@ def create_app(
     )
 
     app.include_router(casos_provaveis.router)
+    app.include_router(casos.router)
     app.include_router(forecast.router)
 
     @app.exception_handler(google_exceptions.GoogleAPIError)
