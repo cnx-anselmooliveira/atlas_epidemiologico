@@ -540,7 +540,7 @@ def baixar_para_landing(session, bucket, recurso: dict, timeout: int = 600) -> d
         encoding,
         sorted(totais),
     )
-    log.info("%s: colunas da origem → bronze: %s", r.id[:8], rel["colunas_origem"])
+    log.info("%s: colunas da origem -> bronze: %s", r.id[:8], rel["colunas_origem"])
     if rel["linhas_com_colunas_trocadas"]:
         log.warning(
             "%s: linhas publicadas com colunas trocadas e destrocadas na carga: %s",
@@ -555,7 +555,7 @@ def baixar_para_landing(session, bucket, recurso: dict, timeout: int = 600) -> d
         buffer = io.StringIO()
         norm[norm["epi_year"] == ano].to_csv(buffer, index=False, columns=list(COLUNAS))
         blob_normalizado(bucket, r.id, ano).upload_from_string(buffer.getvalue(), content_type="text/csv")
-        log.info("%s: ano %s → %s linhas, %s casos", r.id[:8], ano, fmt_int(t["linhas"]), fmt_int(t["casos"]))
+        log.info("%s: ano %s -> %s linhas, %s casos", r.id[:8], ano, fmt_int(t["linhas"]), fmt_int(t["casos"]))
     original = blob_original(bucket, r.objeto)
     original.metadata = {
         "nome": r.nome[:200],
@@ -716,7 +716,7 @@ def carregar_ano_na_bronze(bq, bucket, item: dict, landing_meta: dict[str, str],
     obtido = {"linhas": int(depois.linhas), "casos": int(depois.casos)}
     casos_antes = sum(c for _, c in antes.values()) if antes else None
     log.info(
-        "ano %s: arquivo vigente %s (publicado em %s) | casos na bronze %s → %s (%s) | antes vinha de %s",
+        "ano %s: arquivo vigente %s (publicado em %s) | casos na bronze %s -> %s (%s) | antes vinha de %s",
         ano,
         rid[:8],
         versao[:19],
