@@ -75,6 +75,9 @@ describe('página inicial', () => {
 			expect(html).toContain(`data-secao="${id}" data-status="disponivel"`);
 		}
 		expect(html).toContain('href="/qualidade-dos-dados"');
+		// seção Análises com os quatro cartões
+		const analises = html.slice(html.indexOf('id="analises"'));
+		for (const id of ['sazonalidade', 'canal-endemico', 'gravidade', 'evolucao']) expect(analises).toContain(`data-secao="${id}"`);
 		expect(html).toContain('Casos prováveis em 2026');
 		expect(html).toContain('Maior incidência em 2026');
 		expect(html).toContain('Data dos sintomas substituída em 2026');

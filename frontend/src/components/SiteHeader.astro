@@ -1,9 +1,13 @@
 ---
-// Cabeçalho do site: marca, navegação das seções (mesma lista da página inicial) e tema.
-import { SECOES, secaoAtual } from '../data/secoes';
+// Cabeçalho do site: marca, navegação das seções (mesma lista da página inicial) e tema. As telas
+// de análise ficam num grupo "Análises" (<details>: abre sem JavaScript e pelo teclado). Os links
+// das seções por país mantêm o ?pais= da página atual.
+import { SECOES_ANALISES, SECOES_PRINCIPAIS, hrefDaSecao, secaoAtual } from '../data/secoes';
 import Icon from './Icon.astro';
 
 const atual = secaoAtual(Astro.url.pathname)?.id;
+const emAnalise = SECOES_ANALISES.some((s) => s.id === atual);
+const href = (s: (typeof SECOES_PRINCIPAIS)[number]) => hrefDaSecao(s, Astro.url);
 ---
 
 <header class="ds-header">
@@ -14,9 +18,9 @@ const atual = secaoAtual(Astro.url.pathname)?.id;
 		</a>
 		<nav class="ds-nav" aria-label="Seções">
 			{
-				SECOES.map((s) =>
+				SECOES_PRINCIPAIS.filter((s) => s.id !== 'sobre').map((s) =>
 					s.status === 'disponivel' ? (
-						<a class="ds-nav__link" href={s.href} aria-current={s.id === atual ? 'page' : undefined}>
+						<a class="ds-nav__link" href={href(s)} aria-current={s.id === atual ? 'page' : undefined}>
 							{s.titulo}
 						</a>
 					) : (
@@ -25,6 +29,31 @@ const atual = secaoAtual(Astro.url.pathname)?.id;
 						</span>
 					),
 				)
+			}
+			{
+				SECOES_ANALISES.length > 0 && (
+					<details class="grupo" data-grupo="analises">
+						<summary class:list={['ds-nav__link', { atual: emAnalise }]} aria-current={emAnalise ? 'true' : undefined}>
+							Análises
+						</summary>
+						<ul class="ds-card lista">
+							{SECOES_ANALISES.map((s) => (
+								<li>
+									<a class="ds-nav__link" href={href(s)} aria-current={s.id === atual ? 'page' : undefined}>
+										{s.titulo}
+									</a>
+								</li>
+							))}
+						</ul>
+					</details>
+				)
+			}
+			{
+				SECOES_PRINCIPAIS.filter((s) => s.id === 'sobre').map((s) => (
+					<a class="ds-nav__link" href={href(s)} aria-current={s.id === atual ? 'page' : undefined}>
+						{s.titulo}
+					</a>
+				))
 			}
 		</nav>
 		<div class="ds-header__actions">
@@ -44,8 +73,23 @@ const atual = secaoAtual(Astro.url.pathname)?.id;
 </header>
 <nav id="menu-movel" class="ds-mobile-nav" aria-label="Seções (móvel)" hidden>
 	{
-		SECOES.filter((s) => s.status === 'disponivel').map((s) => (
-			<a class="ds-nav__link" href={s.href} aria-current={s.id === atual ? 'page' : undefined}>
+		SECOES_PRINCIPAIS.filter((s) => s.status === 'disponivel' && s.id !== 'sobre').map((s) => (
+			<a class="ds-nav__link" href={href(s)} aria-current={s.id === atual ? 'page' : undefined}>
+				{s.titulo}
+			</a>
+		))
+	}
+	{SECOES_ANALISES.length > 0 && <span class="ds-label-sm rotulo-grupo">Análises</span>}
+	{
+		SECOES_ANALISES.map((s) => (
+			<a class="ds-nav__link" href={href(s)} aria-current={s.id === atual ? 'page' : undefined}>
+				{s.titulo}
+			</a>
+		))
+	}
+	{
+		SECOES_PRINCIPAIS.filter((s) => s.id === 'sobre').map((s) => (
+			<a class="ds-nav__link" href={href(s)} aria-current={s.id === atual ? 'page' : undefined}>
 				{s.titulo}
 			</a>
 		))
@@ -61,5 +105,45 @@ const atual = secaoAtual(Astro.url.pathname)?.id;
 	.em-breve:hover {
 		color: inherit;
 		background: none;
+	}
+	.grupo {
+		position: relative;
+	}
+	.grupo > summary {
+		cursor: pointer;
+		list-style: none;
+	}
+	.grupo > summary::-webkit-details-marker {
+		display: none;
+	}
+	.grupo > summary::after {
+		content: '▾';
+		margin-left: var(--space-1);
+		font-size: 0.8em;
+	}
+	.grupo > summary:focus-visible {
+		box-shadow: var(--focus-ring);
+		outline: none;
+	}
+	.lista {
+		position: absolute;
+		top: calc(100% + var(--space-1));
+		right: 0;
+		z-index: 20;
+		min-width: 14rem;
+		margin: 0;
+		padding: var(--space-2);
+		list-style: none;
+		display: grid;
+		gap: var(--space-1);
+		box-shadow: var(--shadow-md, var(--shadow-sm));
+	}
+	.lista .ds-nav__link {
+		display: block;
+		color: var(--text-1);
+	}
+	.rotulo-grupo {
+		padding: var(--space-2) var(--space-3) 0;
+		color: var(--text-3);
 	}
 </style>

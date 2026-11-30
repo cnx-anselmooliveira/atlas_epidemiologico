@@ -5,7 +5,7 @@ import BackendError from '../components/BackendError.astro';
 import type { Destaque } from '../components/SectionCard.astro';
 import SectionCard from '../components/SectionCard.astro';
 import SourceNote from '../components/SourceNote.astro';
-import { SECOES } from '../data/secoes';
+import { SECOES_ANALISES, SECOES_PRINCIPAIS, hrefDaSecao } from '../data/secoes';
 import { nomeDaUf } from '../data/ufs';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { formatarDecimal, formatarInteiro, formatarSemana, formatarTaxa } from '../lib/format';
@@ -84,10 +84,27 @@ const destaques: Record<string, Destaque | undefined> = {
 		<div class="ds-grid ds-grid--cards">
 			{
 				// disponíveis primeiro, na ordem do registro; depois as planejadas
-				[...SECOES]
+				[...SECOES_PRINCIPAIS]
 					.sort((a, b) => Number(a.status === 'em-breve') - Number(b.status === 'em-breve'))
-					.map((secao) => <SectionCard secao={secao} destaque={destaques[secao.id]} />)
+					.map((secao) => <SectionCard secao={{ ...secao, href: hrefDaSecao(secao, Astro.url) }} destaque={destaques[secao.id]} />)
 			}
 		</div>
+		{
+			SECOES_ANALISES.length > 0 && (
+				<section class="ds-stack" aria-labelledby="analises">
+					<header class="ds-section__header">
+						<h2 class="ds-section__title" id="analises">
+							Análises
+						</h2>
+						<p class="ds-text-3">Leituras visuais dos mesmos dados: sazonalidade, canal endêmico, gravidade e evolução no tempo.</p>
+					</header>
+					<div class="ds-grid ds-grid--cards">
+						{SECOES_ANALISES.map((secao) => (
+							<SectionCard secao={{ ...secao, href: hrefDaSecao(secao, Astro.url) }} />
+						))}
+					</div>
+				</section>
+			)
+		}
 	</div>
 </BaseLayout>

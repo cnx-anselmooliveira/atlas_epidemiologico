@@ -29,8 +29,8 @@
 
 ## 5. Navegação
 
-- [ ] 5.1 `grupo` em `data/secoes.ts`, o `<details>` "Análises" no `SiteHeader` (teclado, tela atual, celular) e a seção "Análises" na página inicial, com os links mantendo o país. Verificar com `secoes.test.ts` e `layout.test.ts` (quatro telas no grupo, `aria-current`, país mantido nos links).
-- [ ] 5.2 Documentar as telas em `frontend/README.md` (o que cada uma mostra, parâmetros da URL, método do canal). Verificar que os parâmetros citados batem com as páginas.
+- [x] 5.1 `grupo` em `data/secoes.ts`, o `<details>` "Análises" no `SiteHeader` (teclado, tela atual, celular) e a seção "Análises" na página inicial, com os links mantendo o país. Verificar com `secoes.test.ts` e `layout.test.ts` (quatro telas no grupo, `aria-current`, país mantido nos links).
+- [x] 5.2 Documentar as telas em `frontend/README.md` (o que cada uma mostra, parâmetros da URL, método do canal). Verificar que os parâmetros citados batem com as páginas.
 
 ## 6. Integração
 

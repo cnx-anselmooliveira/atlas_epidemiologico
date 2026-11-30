@@ -45,12 +45,17 @@ const destino = (codigo: CodigoPais) => {
 </nav>
 
 <style>
+	/* 12 bandeiras não cabem numa linha: quebram em linhas, para a largura mínima do seletor ser a de
+	   um país só e ele nunca alargar a página (uma fileira com rolagem alargava o cabeçalho flex) */
 	.paises {
 		max-width: 100%;
 		min-width: 0;
 	}
 	.lista {
+		display: flex;
+		flex-wrap: wrap;
 		max-width: 100%;
+		overflow: visible;
 	}
 	.lista > a,
 	.indisponivel {
