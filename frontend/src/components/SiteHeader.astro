@@ -2,10 +2,13 @@
 // Cabeçalho do site: marca, navegação das seções (mesma lista da página inicial) e tema. As telas
 // de análise ficam num grupo "Análises" (<details>: abre sem JavaScript e pelo teclado). Os links
 // das seções por país mantêm o ?pais= da página atual.
+import { paisDaUrl } from '../data/paises';
 import { SECOES_ANALISES, SECOES_PRINCIPAIS, hrefDaSecao, secaoAtual } from '../data/secoes';
 import Icon from './Icon.astro';
 
 const atual = secaoAtual(Astro.url.pathname)?.id;
+// país e fonte da página atual, ao lado da marca
+const pais = paisDaUrl(Astro.url);
 const emAnalise = SECOES_ANALISES.some((s) => s.id === atual);
 const href = (s: (typeof SECOES_PRINCIPAIS)[number]) => hrefDaSecao(s, Astro.url);
 ---
@@ -14,7 +17,7 @@ const href = (s: (typeof SECOES_PRINCIPAIS)[number]) => hrefDaSecao(s, Astro.url
 	<div class="ds-container ds-header__inner">
 		<a class="ds-brand" href="/">
 			<span class="ds-brand__mark"><Icon nome="pulse" /></span>
-			<span><span class="ds-brand__name">Atlas da Dengue</span><span class="ds-brand__sub">Brasil · SINAN</span></span>
+			<span><span class="ds-brand__name">Atlas da Dengue</span><span class="ds-brand__sub">{pais.nome} · {pais.dados.selo}</span></span>
 		</a>
 		<nav class="ds-nav" aria-label="Seções">
 			{

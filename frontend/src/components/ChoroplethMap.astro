@@ -1,7 +1,8 @@
 ---
-// Mapa coroplético das UFs (incidência por 100 mil) com 6 faixas fixas. No servidor: figura,
-// legenda de faixas e tabela alternativa (UF → série histórica). No navegador: ECharts com o
-// GeoJSON das UFs (asset do build: nome com hash e cache imutável); clique abre a série da UF.
+// Mapa coroplético das regiões de um país (incidência por 100 mil) com 6 faixas fixas. No servidor:
+// figura, legenda de faixas e tabela alternativa. No navegador: ECharts com o GeoJSON das regiões
+// (padrão: UFs do Brasil, asset do build; outro país passa `geo`, ex.: /geo/ar.json); clique abre a
+// série da região.
 import { nomeDaUf } from '../data/ufs';
 import { FAIXAS } from '../lib/classes';
 import { formatarInteiro, formatarTaxa } from '../lib/format';
@@ -9,6 +10,8 @@ import DataTable from './DataTable.astro';
 
 export interface ValorUf {
 	uf: string;
+	/** Nome da região (padrão: o da UF brasileira). */
+	nome?: string;
 	incidencia: number;
 	casos: number;
 }
@@ -19,19 +22,35 @@ interface Props {
 	valores: readonly ValorUf[];
 	/** Destino do clique; a sigla é acrescentada ao final (ex.: "/serie-historica?uf="). */
 	linkUf?: string;
+	/** GeoJSON das regiões (`name` = código); sem ele, as UFs do Brasil. */
+	geo?: { url: string; nome: string } | null;
+	rotuloCasos?: string;
+	rotuloRegiao?: string;
 	fonte?: string;
 }
-const { titulo, subtitulo, valores, linkUf = '/serie-historica?uf=', fonte } = Astro.props;
+const {
+	titulo,
+	subtitulo,
+	valores,
+	linkUf = '/serie-historica?uf=',
+	geo = null,
+	rotuloCasos = 'Casos prováveis',
+	rotuloRegiao = 'UF',
+	fonte,
+} = Astro.props;
+const nomeDe = (v: ValorUf) => v.nome ?? nomeDaUf(v.uf);
 
 const dados = JSON.stringify({
 	linkUf,
+	geo,
+	rotuloCasos,
 	faixas: FAIXAS.map((f) => ({ min: f.min, max: f.max, classe: f.classe })),
-	valores: valores.map((v) => ({ uf: v.uf, nome: nomeDaUf(v.uf), incidencia: v.incidencia, casos: v.casos })),
+	valores: valores.map((v) => ({ uf: v.uf, nome: nomeDe(v), incidencia: v.incidencia, casos: v.casos })),
 }).replace(/</g, '\\u003c');
 
 const linhas = [...valores]
-	.sort((a, b) => nomeDaUf(a.uf).localeCompare(nomeDaUf(b.uf), 'pt-BR'))
-	.map((v) => ({ uf: nomeDaUf(v.uf), incidencia: formatarTaxa(v.incidencia), casos: formatarInteiro(v.casos) }));
+	.sort((a, b) => nomeDe(a).localeCompare(nomeDe(b), 'pt-BR'))
+	.map((v) => ({ uf: nomeDe(v), incidencia: formatarTaxa(v.incidencia), casos: formatarInteiro(v.casos) }));
 ---
 
 <figure class="ds-card ds-figure" data-grafico="mapa-uf">
@@ -43,7 +62,7 @@ const linhas = [...valores]
 	</div>
 	<div class="ds-figure__plot ds-figure__plot--map" role="img" aria-label={`${titulo}; valores na tabela.`}></div>
 	<div class="ds-legend-scale">
-		<span class="ds-label-sm">Casos prováveis por 100 mil habitantes</span>
+		<span class="ds-label-sm">{rotuloCasos} por 100 mil habitantes</span>
 		<div class="ds-legend-scale__bar ds-legend-scale__bar--steps">
 			{FAIXAS.map((f) => <span style={`--swatch: var(--viz-map-${f.classe})`} title={f.rotulo} />)}
 		</div>
@@ -52,9 +71,9 @@ const linhas = [...valores]
 	<div class="ds-figure__fallback">
 		<DataTable
 			colunas={[
-				{ chave: 'uf', rotulo: 'UF' },
+				{ chave: 'uf', rotulo: rotuloRegiao },
 				{ chave: 'incidencia', rotulo: 'Incidência /100 mil', numerica: true },
-				{ chave: 'casos', rotulo: 'Casos prováveis', numerica: true },
+				{ chave: 'casos', rotulo: rotuloCasos, numerica: true },
 			]}
 			linhas={linhas}
 			legenda={titulo}
@@ -80,19 +99,39 @@ const linhas = [...valores]
 
 	type Dados = {
 		linkUf: string;
+		geo: { url: string; nome: string } | null;
+		rotuloCasos: string;
 		faixas: { min: number; max: number | null; classe: number }[];
 		valores: { uf: string; nome: string; incidencia: number; casos: number }[];
 	};
 
 	const figuras = document.querySelectorAll<HTMLElement>('figure[data-grafico="mapa-uf"]');
+	// cada geometria é baixada e registrada uma vez por página
+	const registrados = new Map<string, Promise<boolean>>();
+	const registrar = (alvo: { url: string; nome: string }) => {
+		if (!registrados.has(alvo.url)) {
+			registrados.set(
+				alvo.url,
+				fetch(alvo.url)
+					.then((r) => (r.ok ? r.json() : null))
+					.then((g) => {
+						if (g) echarts.registerMap(alvo.nome, g);
+						return Boolean(g);
+					})
+					.catch(() => false),
+			);
+		}
+		return registrados.get(alvo.url)!;
+	};
 	if (figuras.length) {
-		const geo = await fetch(geoUrl).then((r) => (r.ok ? r.json() : null));
-		if (geo) echarts.registerMap('brasil-uf', geo);
-		for (const figura of geo ? figuras : []) {
+		for (const figura of figuras) {
 			const json = figura.querySelector('script[data-mapa]')?.textContent;
 			const plot = figura.querySelector<HTMLElement>('.ds-figure__plot');
 			if (!json || !plot) continue;
-			const { linkUf, faixas, valores }: Dados = JSON.parse(json);
+			const { linkUf, geo, rotuloCasos, faixas, valores }: Dados = JSON.parse(json);
+			const alvo = geo ?? { url: geoUrl, nome: 'brasil-uf' };
+			// sem a geometria, a figura fica com a tabela
+			if (!(await registrar(alvo))) continue;
 			const porUf = new Map(valores.map((v) => [v.uf, v]));
 
 			const grafico = mountChart(echarts, plot, (v: { mapClasses: string[]; nodata: string }) => ({
@@ -103,7 +142,7 @@ const linhas = [...valores]
 						if (!d) return tooltipHTML(p.name, [{ label: 'Sem dados', value: '—', color: v.nodata }]);
 						return tooltipHTML(d.nome, [
 							{ label: 'Incidência /100 mil', value: fmt.dec(d.incidencia), color: p.color },
-							{ label: 'Casos prováveis', value: fmt.int(d.casos), color: p.color },
+							{ label: rotuloCasos, value: fmt.int(d.casos), color: p.color },
 						]);
 					},
 				},
@@ -120,7 +159,7 @@ const linhas = [...valores]
 				series: [
 					{
 						type: 'map',
-						map: 'brasil-uf',
+						map: alvo.nome,
 						roam: false,
 						layoutCenter: ['50%', '50%'],
 						layoutSize: '95%',

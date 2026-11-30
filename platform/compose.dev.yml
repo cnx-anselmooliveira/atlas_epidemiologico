@@ -200,6 +200,7 @@ services:
       API_INTERNAL_URL: http://backend:8000
       PUBLIC_SITE_URL: http://localhost:${FRONTEND_PORT:-4321}
       PAGE_CACHE_SECONDS: "60"
+      ATLAS_PAISES_DISPONIVEIS: ${ATLAS_PAISES_DISPONIVEIS:-br,ar}
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-4321}:4321"
     depends_on:

@@ -106,6 +106,14 @@ export function criarServidor() {
 			return res.end(PNG);
 		}
 
+		// /geo/{pais}: só a Argentina tem geometria na API (o Brasil é um arquivo do site)
+		const geo = url.pathname.match(/^\/geo\/([^/]+)$/);
+		if (geo) {
+			if (geo[1] !== 'ar') return json(res, 404, { detail: `geometria não disponível para o país: ${geo[1]}` });
+			res.writeHead(200, { 'content-type': 'application/geo+json' });
+			return res.end(JSON.stringify(dados.geoAr));
+		}
+
 		// /gold/{pais}/…: país fora de br/ar é 404 antes de qualquer consulta, como no backend real
 		const porPais = url.pathname.match(/^\/gold\/([^/]+)\/(casos-semanal|casos-regiao-semanal|casos-regiao-anual|perfil)$/);
 		if (porPais && !['br', 'ar'].includes(porPais[1])) return json(res, 404, { detail: `país não disponível: ${porPais[1]}` });

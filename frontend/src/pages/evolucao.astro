@@ -2,7 +2,6 @@
 // Evolução: o mapa das regiões semana a semana no ano (com reprodução) e a corrida do ranking de
 // incidência ano a ano. ?pais= (padrão br), ?ano= (padrão: o último com dados; vale para o mapa e
 // para a corrida), ?semana= (padrão: a última do ano com dados).
-import geoBrasil from '../assets/geo/brasil-uf.json?url';
 import BackendError from '../components/BackendError.astro';
 import BarRaceChart from '../components/BarRaceChart.astro';
 import CountrySwitcher from '../components/CountrySwitcher.astro';
@@ -13,6 +12,7 @@ import SourceNote from '../components/SourceNote.astro';
 import TimelineMap from '../components/TimelineMap.astro';
 import { PAIS_PADRAO, nomeDaRegiao, paisDaUrl } from '../data/paises';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { geoDoPais } from '../lib/geo';
 import { rankingAnual } from '../lib/ranking';
 import { gold } from '../lib/server/gold';
 import { carregar } from '../lib/server/pagina';
@@ -21,8 +21,8 @@ const pais = paisDaUrl(Astro.url);
 const { dados } = pais;
 const param = Astro.url.searchParams;
 const casosDe = (s: { probable_cases?: number; confirmed_cases?: number }) => s[dados.colunaCasos] ?? 0;
-// geometria das regiões: o Brasil no asset do site; a Argentina virá da API (/geo/ar)
-const geo = pais.codigo === 'br' ? { url: geoBrasil, nome: 'brasil-uf' } : null;
+// geometria das regiões: o Brasil no asset do site; a Argentina pela API (/geo/ar.json)
+const geo = geoDoPais(pais.codigo);
 
 const carga = await carregar(Astro, async () => {
 	const g = (await gold()).pais(pais.codigo);

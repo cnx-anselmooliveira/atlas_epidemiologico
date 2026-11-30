@@ -18,6 +18,14 @@ export function parseUf(valor: string | null | undefined): FiltroUf {
 	return ufPorSigla(sigla) ? { uf: sigla, invalida: false, pedido } : { uf: null, invalida: true, pedido };
 }
 
+/** Como parseUf, para as regiões de um país (UFs ou províncias). */
+export function parseRegiao(valor: string | null | undefined, regioes: readonly { sigla: string }[]): FiltroUf {
+	const pedido = valor?.trim() || null;
+	if (!pedido) return { uf: null, invalida: false, pedido: null };
+	const sigla = pedido.toUpperCase();
+	return regioes.some((r) => r.sigla === sigla) ? { uf: sigla, invalida: false, pedido } : { uf: null, invalida: true, pedido };
+}
+
 export interface FiltroAno {
 	ano: number;
 	/** O valor pedido era inválido ou sem dados, e o ano exibido é o mais recente. */

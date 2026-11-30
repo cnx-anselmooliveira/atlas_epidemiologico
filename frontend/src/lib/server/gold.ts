@@ -92,6 +92,18 @@ export interface PerfilPais {
 	deaths?: number;
 }
 
+/**
+ * Linhas de um país com os casos da fonte dele também em `probable_cases`, a coluna que as
+ * agregações de lib/series.ts somam. No Brasil não muda nada; na Argentina, `probable_cases`
+ * passa a valer os casos confirmados (os rótulos da página dizem qual é a definição).
+ */
+export function comCasos<T extends { probable_cases?: number; confirmed_cases?: number }>(
+	linhas: readonly T[],
+	coluna: 'probable_cases' | 'confirmed_cases',
+): (T & { probable_cases: number })[] {
+	return linhas.map((l) => ({ ...l, probable_cases: l[coluna] ?? 0 }));
+}
+
 export function criarClienteGold(opcoes: OpcoesCliente) {
 	const { tudo } = criarPaginador(opcoes);
 

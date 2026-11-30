@@ -176,7 +176,7 @@ describe('qualidade dos dados', () => {
 		expect(html).toContain('Faixas por ano — Brasil');
 		// 5 indicadores × 9 anos (2018–2026), com o ano exibido marcado e link para cada ano
 		expect(html.match(/class="ds-alert-strip__cell"/g)).toHaveLength(45);
-		expect(html.match(/aria-current="true"/g)).toHaveLength(5);
+		expect(html.match(/aria-current="true"/g)).toHaveLength(6); // 5 do ano exibido + o país no seletor
 		expect(html).toContain('href="?ano=2024"');
 		expect(html).toContain('Por UF — 2026');
 		expect(html).toContain('Como ler as faixas');
@@ -508,11 +508,88 @@ describe('evolução', () => {
 		expect(html).toContain('1º');
 	});
 
-	it('Argentina: províncias na tabela, sem geometria ainda', async () => {
+	it('Argentina: províncias e a geometria pela API', async () => {
 		const { status, html } = await abrir('evolucao', '/evolucao?pais=ar');
 		expect(status).toBe(200);
-		expect(html).toContain('O mapa deste país ainda não está disponível');
+		expect(jsonDe(html, 'data-mapa-tempo').geo).toEqual({ url: '/geo/ar.json', nome: 'regioes-ar' });
 		expect(html).toContain('Misiones');
 		expect(html).toMatch(/<input type="hidden" name="pais" value="ar"/);
+	});
+});
+
+describe('seletor de país nas páginas principais', () => {
+	it('série histórica, mapa, previsão e qualidade mostram o seletor, com os países sem dados em breve', async () => {
+		for (const [pagina, caminho] of [
+			['serie-historica', '/serie-historica'],
+			['mapa', '/mapa'],
+			['previsao', '/previsao'],
+			['qualidade-dos-dados', '/qualidade-dos-dados'],
+		]) {
+			const { status, html } = await abrir(pagina, caminho);
+			expect(status, caminho).toBe(200);
+			expect(html, caminho).toContain('aria-label="País"');
+			expect(html, caminho).toMatch(new RegExp(`<a[^>]*href="${caminho}"[^>]*aria-current="true"`));
+			expect(html, caminho).toContain(`href="${caminho}?pais=ar"`);
+			expect((html.match(/aria-disabled="true" title="[^"]*: em breve"/g) ?? []).length, caminho).toBe(10);
+		}
+	});
+
+	it('série histórica da Argentina: províncias, casos confirmados, total e fonte do país', async () => {
+		const { status, html } = await abrir('serie-historica', '/serie-historica?pais=ar');
+		expect(status).toBe(200);
+		expect(html).toContain('Casos confirmados por semana — Argentina');
+		expect(html).toMatch(/<option value="" selected>\s*Argentina/);
+		expect(html).toMatch(/<option value="N"[^>]*>Misiones<\/option>/);
+		expect(html).toContain('Ministerio de Salud de la Nación');
+		expect(html).not.toContain('SINAN/Ministério');
+		expect(html).toMatch(/<input type="hidden" name="pais" value="ar"/);
+		const misiones = await abrir('serie-historica', '/serie-historica?pais=ar&uf=N');
+		expect(misiones.html).toContain('Casos confirmados por semana — Misiones');
+		const invalida = await abrir('serie-historica', '/serie-historica?pais=ar&uf=SP');
+		expect(invalida.html).toContain('A província “SP” não existe');
+	});
+
+	it('mapa da Argentina: geometria da API, províncias no ranking e links mantendo o país', async () => {
+		const { status, html } = await abrir('mapa', '/mapa?pais=ar&ano=2024');
+		expect(status).toBe(200);
+		expect(html).toContain('Incidência por província · 2024');
+		const mapa = jsonDe(html, 'data-mapa');
+		expect(mapa.geo).toEqual({ url: '/geo/ar.json', nome: 'regioes-ar' });
+		expect(mapa.valores.map((v: { uf: string }) => v.uf).sort()).toEqual(['B', 'C', 'N', 'X']);
+		expect(mapa.linkUf).toBe('/serie-historica?pais=ar&uf=');
+		expect(html).toContain('href="/serie-historica?uf=N&amp;pais=ar"');
+		expect(html).toContain('Ranking das províncias');
+	});
+
+	it('mapa do Brasil continua com a geometria do site e os links antigos', async () => {
+		const { html } = await abrir('mapa', '/mapa');
+		const mapa = jsonDe(html, 'data-mapa');
+		expect(mapa.geo.nome).toBe('brasil-uf');
+		expect(mapa.linkUf).toBe('/serie-historica?uf=');
+		expect(html).toContain('href="/serie-historica?uf=SP"');
+	});
+
+	it('previsão e qualidade da Argentina: aviso de indisponível, sem números do Brasil', async () => {
+		const previsao = await abrir('previsao', '/previsao?pais=ar');
+		expect(previsao.status).toBe(200);
+		expect(previsao.html).toContain('Previsão ainda não disponível para Argentina');
+		expect(previsao.html).not.toContain('data-previsao');
+		const qualidade = await abrir('qualidade-dos-dados', '/qualidade-dos-dados?pais=ar');
+		expect(qualidade.status).toBe(200);
+		expect(qualidade.html).toContain('Qualidade dos dados ainda não disponível para Argentina');
+		expect(qualidade.html).not.toContain('Classificação final — ');
+	});
+
+	it('geometria repassada pelo site: Argentina 200, outros países 404', async () => {
+		const { GET } = await import('../src/pages/geo/[pais].json');
+		const pedir = (pais: string) => GET({ params: { pais } } as never) as Promise<Response>;
+		const ar = await pedir('ar');
+		expect(ar.status).toBe(200);
+		expect(ar.headers.get('content-type')).toBe('application/geo+json');
+		expect((await ar.json()).features.map((f: { properties: { name: string } }) => f.properties.name).sort()).toEqual(['B', 'C', 'N', 'X']);
+		expect((await pedir('br')).status).toBe(404);
+		expect((await pedir('py')).status).toBe(404);
+		await estadoMock({ falhar: true });
+		expect((await pedir('ar')).status).toBe(503);
 	});
 });

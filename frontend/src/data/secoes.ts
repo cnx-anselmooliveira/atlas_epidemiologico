@@ -30,6 +30,7 @@ export const SECOES: readonly Secao[] = [
 		href: '/serie-historica',
 		status: 'disponivel',
 		icone: 'chart',
+		porPais: true,
 	},
 	{
 		id: 'mapa',
@@ -38,6 +39,7 @@ export const SECOES: readonly Secao[] = [
 		href: '/mapa',
 		status: 'disponivel',
 		icone: 'map',
+		porPais: true,
 	},
 	{
 		id: 'previsao',
@@ -46,6 +48,7 @@ export const SECOES: readonly Secao[] = [
 		href: '/previsao',
 		status: 'disponivel',
 		icone: 'pulse',
+		porPais: true,
 	},
 	{
 		id: 'qualidade-dos-dados',
@@ -54,6 +57,7 @@ export const SECOES: readonly Secao[] = [
 		href: '/qualidade-dos-dados',
 		status: 'disponivel',
 		icone: 'database',
+		porPais: true,
 	},
 	{
 		id: 'sazonalidade',

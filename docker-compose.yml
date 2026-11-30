@@ -411,6 +411,9 @@ services:
       API_INTERNAL_URL: http://backend:8000
       PUBLIC_SITE_URL: ${FRONTEND_PUBLIC_URL:?}
       PAGE_CACHE_SECONDS: ${PAGE_CACHE_SECONDS:-300}
+      # Países ligados no seletor do site, além do Brasil (ex.: br,ar). Só ligue um país depois de os
+      # dados dele (golds, geometria) existirem no ambiente.
+      ATLAS_PAISES_DISPONIVEIS: ${ATLAS_PAISES_DISPONIVEIS:-br}
       BACKEND_TIMEOUT_MS: ${BACKEND_TIMEOUT_MS:-8000}
     networks: [atlas_internal, network_public]
     deploy:

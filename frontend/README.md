@@ -86,6 +86,7 @@ O script troca os cabeçalhos e falha se sobrar alguma menção à página de re
 | `API_INTERNAL_URL` | — (obrigatória) | URL interna da API gold, ex.: `http://backend:8000` |
 | `BACKEND_TIMEOUT_MS` | 8000 | tempo máximo por chamada ao backend |
 | `PAGE_CACHE_SECONDS` | 300 | `Cache-Control: max-age` das páginas 200 (erros saem com `no-store`) |
+| `ATLAS_PAISES_DISPONIVEIS` | `br` | Países ligados no seletor de país, separados por vírgula (ex.: `br,ar`). O Brasil está sempre ligado; um país só liga se tiver os dados registrados em `src/data/paises.ts`. Os demais aparecem como "em breve" |
 | `PUBLIC_SITE_URL` | — | URL pública (canonical e Open Graph) |
 | `HOST`, `PORT` | `0.0.0.0`, `4321` (na imagem) | servidor Node |
 

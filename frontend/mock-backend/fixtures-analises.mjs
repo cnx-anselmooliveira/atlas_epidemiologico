@@ -146,6 +146,20 @@ function perfilArgentina(anuais) {
 
 const CONTAGENS_BR = ['notified_cases', 'probable_cases', 'confirmed_cases', 'alarm_cases', 'severe_cases', 'deaths'];
 
+/** FeatureCollection no formato da API (/geo/ar): um quadrado por província, `name` = código. */
+function geoArgentina() {
+	const quadrado = (oeste, sul) => [[[oeste, sul], [oeste + 2, sul], [oeste + 2, sul + 2], [oeste, sul + 2], [oeste, sul]]];
+	const cantos = { N: [-56, -28], X: [-65, -33], B: [-62, -38], C: [-58.6, -34.8] };
+	return {
+		type: 'FeatureCollection',
+		features: Object.entries(PROVINCIAS).map(([uf, p]) => ({
+			type: 'Feature',
+			properties: { name: uf, fullName: p.nome },
+			geometry: { type: 'MultiPolygon', coordinates: [quadrado(...cantos[uf])] },
+		})),
+	};
+}
+
 /** Tabelas das rotas por país, a partir das fixtures do Brasil (uf, brasil). */
 export function gerarAnalises({ uf }) {
 	const ar = argentina();
@@ -161,5 +175,6 @@ export function gerarAnalises({ uf }) {
 		anualAr,
 		perfilBr: perfilBrasil(anualBr),
 		perfilAr: perfilArgentina(anualAr),
+		geoAr: geoArgentina(),
 	};
 }

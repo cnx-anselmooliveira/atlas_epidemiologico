@@ -4,6 +4,7 @@
 // escolhido (?ano=2024), com faixas fixas por indicador e a evolução desde 2000.
 import BackendError from '../components/BackendError.astro';
 import DataTable, { type Celula } from '../components/DataTable.astro';
+import CountrySwitcher from '../components/CountrySwitcher.astro';
 import EmptyState from '../components/EmptyState.astro';
 import FilterForm from '../components/FilterForm.astro';
 import Icon from '../components/Icon.astro';
@@ -29,8 +30,14 @@ import {
 import { anoEmAndamento, anosDisponiveis, ultimaSemana } from '../lib/series';
 import { gold } from '../lib/server/gold';
 import { carregar } from '../lib/server/pagina';
+import { paisDaUrl } from '../data/paises';
+
+// os indicadores vêm dos campos do SINAN; um país cuja fonte não os publica só recebe o aviso
+const pais = paisDaUrl(Astro.url);
+const semQualidade = !pais.dados.qualidade;
 
 const dados = await carregar(Astro, async () => {
+	if (semQualidade) return { brasil: [], anos: [], filtro: null, ufs: [] };
 	const g = await gold();
 	const brasil = await g.serieBrasil();
 	const anos = anosDisponiveis(brasil);
@@ -110,7 +117,10 @@ const titulo = 'Qualidade dos dados';
 		<Fragment slot="meta">
 			{ultima && <SourceNote geradoEm={ultima.gold_generated_at} />}
 		</Fragment>
-		{filtro && dados && <FilterForm slot="acoes" ano={{ valor: filtro.ano, opcoes: dados.anos }} rotulo="Ano dos indicadores" />}
+		<div slot="acoes" class="ds-stack">
+			<CountrySwitcher atual={pais.codigo} url={Astro.url} />
+			{filtro && dados && <FilterForm ano={{ valor: filtro.ano, opcoes: dados.anos }} rotulo="Ano dos indicadores" />}
+		</div>
 		{
 			filtro?.ajustado && (
 				<div class="ds-callout ds-callout--warning" role="status">
@@ -156,7 +166,15 @@ const titulo = 'Qualidade dos dados';
 
 	<div class="ds-container ds-stack ds-stack--xl ds-main">
 		{dados === null && <BackendError />}
-		{dados && !doAno && <EmptyState texto={ano ? `Não há notificações para ${ano}.` : undefined} />}
+		{
+			dados && !doAno && semQualidade && (
+				<EmptyState
+					titulo={`Qualidade dos dados ainda não disponível para ${pais.nome}`}
+					texto={`A fonte de ${pais.nome} publica contagens já consolidadas, sem a classificação final nem as datas de cada notificação que estes indicadores usam.`}
+				/>
+			)
+		}
+		{dados && !doAno && !semQualidade && <EmptyState texto={ano ? `Não há notificações para ${ano}.` : undefined} />}
 		{
 			dados && doAno && !disponivel && (
 				<EmptyState texto="Os indicadores de qualidade ainda não estão disponíveis na API de dados. Tente de novo após a próxima atualização." />
