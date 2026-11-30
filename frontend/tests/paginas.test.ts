@@ -1,12 +1,29 @@
 // Páginas renderizadas pela Container API contra o backend mock (fixtures: SP, MG, RJ, AC;
-// 2024, 2025 e 2026 até a SE 20).
+// 2018 a 2026, este até a SE 20).
 import type { AddressInfo } from 'node:net';
 
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import type { AstroComponentFactory } from 'astro/runtime/server/index.js';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { criarServidor } from '../mock-backend/server.mjs';
+
+// A Argentina fica disponível nestes testes (no registro ela só abre na integração em hml), para as
+// telas por país serem testadas nos dois países; o mock tem os dados dela.
+vi.mock('../src/data/paises', async (importOriginal) => {
+	const orig = await importOriginal<typeof import('../src/data/paises')>();
+	const PAISES = orig.PAISES.map((p) => (p.codigo === 'ar' ? { ...p, disponivel: true } : p));
+	const porCodigo = new Map(PAISES.map((p) => [p.codigo, p]));
+	return {
+		...orig,
+		PAISES,
+		paisPorCodigo: (c: string | null | undefined) => (c ? porCodigo.get(c.toLowerCase() as never) : undefined),
+		paisDaUrl: (url: URL) => {
+			const p = porCodigo.get((url.searchParams.get('pais') ?? '').toLowerCase() as never);
+			return p?.disponivel && p.dados ? p : porCodigo.get('br');
+		},
+	};
+});
 
 const mock = criarServidor();
 let base = '';
@@ -19,7 +36,19 @@ beforeAll(async () => {
 	await new Promise<void>((ok) => mock.listen(Number(url.port), url.hostname, ok));
 	base = `http://${url.hostname}:${(mock.address() as AddressInfo).port}`;
 	container = await AstroContainer.create();
-	for (const nome of ['index', 'serie-historica', 'mapa', 'sobre', 'previsao', 'qualidade-dos-dados', '404']) {
+	for (const nome of [
+		'index',
+		'serie-historica',
+		'mapa',
+		'sobre',
+		'previsao',
+		'qualidade-dos-dados',
+		'404',
+		'sazonalidade',
+		'canal-endemico',
+		'gravidade',
+		'evolucao',
+	]) {
 		paginas[nome] = (await import(`../src/pages/${nome}.astro`)).default;
 	}
 	paginas['modelo'] = (await import('../src/pages/previsao/modelos/[modelo].astro')).default;
@@ -73,7 +102,7 @@ describe('série histórica', () => {
 		expect(html).toContain('2026 (em andamento)');
 		expect(html).toContain('12 semanas mais recentes — Brasil');
 		const pontos = JSON.parse(html.match(/<script type="application\/json" data-serie>(.*?)<\/script>/)![1]).pontos;
-		expect(pontos).toHaveLength(52 + 53 + 20); // 2025 tem 53 semanas epidemiológicas
+		expect(pontos).toHaveLength(52 * 6 + 53 * 2 + 20); // 2018–2026; 2020 e 2025 têm 53 semanas epidemiológicas
 	});
 
 	it('?uf=SP mostra São Paulo selecionado', async () => {
@@ -142,8 +171,8 @@ describe('qualidade dos dados', () => {
 		expect(html).toContain('Indicadores de 2026 — Brasil');
 		expect(html).toContain('Classificação final — 2026');
 		expect(html).toContain('Faixas por ano — Brasil');
-		// 5 indicadores × 3 anos, com o ano exibido marcado e link para cada ano
-		expect(html.match(/class="ds-alert-strip__cell"/g)).toHaveLength(15);
+		// 5 indicadores × 9 anos (2018–2026), com o ano exibido marcado e link para cada ano
+		expect(html.match(/class="ds-alert-strip__cell"/g)).toHaveLength(45);
 		expect(html.match(/aria-current="true"/g)).toHaveLength(5);
 		expect(html).toContain('href="?ano=2024"');
 		expect(html).toContain('Por UF — 2026');
@@ -345,5 +374,142 @@ describe('documentação dos modelos', () => {
 		expect(status).toBe(200);
 		expect(html).toContain('ainda não foi exportado');
 		expect(html).toContain('ainda não tem figuras');
+	});
+});
+
+/** JSON embutido num <script data-…> da página. */
+function jsonDe(html: string, atributo: string) {
+	return JSON.parse(html.match(new RegExp(`<script[^>]*${atributo}[^>]*>([\\s\\S]*?)</script>`))![1]);
+}
+
+describe('sazonalidade', () => {
+	it('Brasil: ano padrão = último com dados, regiões pelo pico, cristas de 2018 a 2026', async () => {
+		const { status, html } = await abrir('sazonalidade', '/sazonalidade');
+		expect(status).toBe(200);
+		expect(html).toContain('Incidência por semana e UF — 2026');
+		expect(html).toContain('aria-label="País"');
+		expect(html).toContain('casos prováveis'); // aviso de definição de caso do Brasil
+		const mapa = jsonDe(html, 'data-heatmap');
+		expect(mapa.regioes).toHaveLength(4);
+		expect(mapa.semanas.at(-1)).toBe(20);
+		const cristas = jsonDe(html, 'data-cristas');
+		expect(cristas.destaque).toBe(2026);
+		expect(cristas.temporadas.map((t: { ano: number }) => t.ano)).toEqual([2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]);
+	});
+
+	it('ano e ordem pela URL; cristas de uma região', async () => {
+		const { html } = await abrir('sazonalidade', '/sazonalidade?ano=2024&ordem=nome&uf=MG');
+		expect(html).toContain('— 2024');
+		expect(jsonDe(html, 'data-heatmap').regioes).toEqual(['Acre', 'Minas Gerais', 'Rio de Janeiro', 'São Paulo']);
+		expect(html).toContain('Temporadas — Minas Gerais');
+		expect(html).toMatch(/<option value="MG" selected/);
+	});
+
+	it('Argentina: províncias, casos confirmados e a fonte do país', async () => {
+		const { status, html } = await abrir('sazonalidade', '/sazonalidade?pais=ar&ano=2024');
+		expect(status).toBe(200);
+		expect(html).toContain('Incidência por semana e província — 2024');
+		expect(html).toContain('casos confirmados');
+		expect(html).toContain('Ministerio de Salud');
+		expect(jsonDe(html, 'data-heatmap').regioes).toHaveLength(4);
+		expect(html).toMatch(/<input type="hidden" name="pais" value="ar"/);
+	});
+
+	it('backend fora: 503 com o aviso', async () => {
+		await estadoMock({ falhar: true });
+		const { status } = await abrir('sazonalidade', '/sazonalidade');
+		expect(status).toBe(503);
+	});
+});
+
+describe('canal endêmico', () => {
+	it('Brasil: período de referência dito, zona da semana em texto, UF em epidemia primeiro no painel', async () => {
+		const { status, html } = await abrir('canal-endemico', '/canal-endemico');
+		expect(status).toBe(200);
+		expect(html).toContain('Canal endêmico — Brasil, 2026');
+		expect(html).toContain('2018–2025 (8 anos de referência)');
+		expect(html).toMatch(/Na SE 20\/2026, Brasil está <strong[^>]*>/);
+		expect(html).toContain('não é um alerta oficial');
+		// RJ tem os anos de referência baixos: em 2026 fica acima do esperado e abre o painel
+		const painel = html.slice(html.indexOf('id="painel-regioes"'));
+		expect(painel.indexOf('Rio de Janeiro')).toBeLessThan(painel.indexOf('São Paulo'));
+		expect(painel).toMatch(/href="\/canal-endemico\?uf=RJ&amp;ano=2026"/);
+		expect(painel).toMatch(/data-level="red"/);
+	});
+
+	it('região por link: canal de Minas Gerais com a tabela das semanas', async () => {
+		const { html } = await abrir('canal-endemico', '/canal-endemico?uf=MG');
+		expect(html).toContain('Canal endêmico — Minas Gerais, 2026');
+		expect((html.match(/<th scope="row"[^>]*>SE \d+/g) ?? []).length).toBeGreaterThanOrEqual(20);
+	});
+
+	it('Argentina: 4 anos de referência com casos = histórico curto e referência insuficiente no painel', async () => {
+		const { status, html } = await abrir('canal-endemico', '/canal-endemico?pais=ar&uf=N');
+		expect(status).toBe(200);
+		expect(html).toContain('Canal endêmico — Misiones, 2026');
+		expect(html).toContain('Histórico curto: só 4 anos de referência com casos');
+		expect(html).toContain('Referência insuficiente');
+		expect(html).toMatch(/href="\/canal-endemico\?pais=ar&amp;uf=X&amp;ano=2026"/);
+	});
+});
+
+describe('gravidade e perfil', () => {
+	it('Brasil: cinco etapas com proporção, letalidade por UF e pirâmide por sexo', async () => {
+		const { status, html } = await abrir('gravidade', '/gravidade?ano=2024');
+		expect(status).toBe(200);
+		const funil = jsonDe(html, 'data-funil').etapas.map((e: [string]) => e[0]);
+		expect(funil).toEqual(['Notificados', 'Casos prováveis', 'Com sinais de alarme', 'Dengue grave', 'Óbitos']);
+		expect(html).toContain('Letalidade por UF — 2024');
+		expect(html).toMatch(/href="\/gravidade\?uf=SP&amp;ano=2024"/);
+		const piramide = jsonDe(html, 'data-piramide');
+		expect(piramide.comSexo).toBe(true);
+		expect(piramide.faixas.map((f: [string]) => f[0])).toContain('20-49');
+		expect(html).not.toContain('não publica sinais de alarme');
+	});
+
+	it('base pequena marcada na letalidade', async () => {
+		// AC tem poucos casos prováveis em 2021 nas fixtures
+		const { html } = await abrir('gravidade', '/gravidade?ano=2021');
+		expect(html).toContain('(base pequena)');
+	});
+
+	it('Argentina: só confirmados, avisos do que a fonte não publica, pirâmide sem sexo', async () => {
+		const { status, html } = await abrir('gravidade', '/gravidade?pais=ar&ano=2024');
+		expect(status).toBe(200);
+		expect(jsonDe(html, 'data-funil').etapas.map((e: [string]) => e[0])).toEqual(['Casos confirmados']);
+		expect(html).toContain('não publica sinais de alarme, casos graves nem óbitos');
+		expect(html).not.toContain('Letalidade por');
+		expect(html).toContain('A fonte deste país não publica o sexo');
+		expect(jsonDe(html, 'data-piramide').faixas[0][0]).toBe('Menores de 1 año');
+	});
+});
+
+describe('evolução', () => {
+	it('semana da URL no mapa, formulários GET que mantêm ano e semana', async () => {
+		const { status, html } = await abrir('evolucao', '/evolucao?ano=2025&semana=12');
+		expect(status).toBe(200);
+		expect(html).toContain('Incidência por semana — Brasil, 2025');
+		expect(html).toMatch(/<input type="range" name="semana"[^>]*value="12"/);
+		expect(html).toContain('SE 12/2025');
+		expect(html).toMatch(/<input type="hidden" name="ano" value="2025"/);
+		expect(html).toMatch(/<input type="hidden" name="semana" value="12"/);
+		expect(jsonDe(html, 'data-mapa-tempo').geo.nome).toBe('brasil-uf');
+	});
+
+	it('ranking de 2024 na corrida, da maior para a menor incidência', async () => {
+		const { html } = await abrir('evolucao', '/evolucao?ano=2024');
+		const corrida = jsonDe(html, 'data-corrida');
+		expect(corrida.atual).toBe(2024);
+		const incid = corrida.porAno['2024'].map((r: [string, number]) => r[1]);
+		expect(incid).toEqual([...incid].sort((a: number, b: number) => b - a));
+		expect(html).toContain('1º');
+	});
+
+	it('Argentina: províncias na tabela, sem geometria ainda', async () => {
+		const { status, html } = await abrir('evolucao', '/evolucao?pais=ar');
+		expect(status).toBe(200);
+		expect(html).toContain('O mapa deste país ainda não está disponível');
+		expect(html).toContain('Misiones');
+		expect(html).toMatch(/<input type="hidden" name="pais" value="ar"/);
 	});
 });

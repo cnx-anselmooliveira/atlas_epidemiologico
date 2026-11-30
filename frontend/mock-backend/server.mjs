@@ -8,6 +8,7 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
+import { gerarAnalises } from './fixtures-analises.mjs';
 import { gerarFixtures } from './fixtures.mjs';
 import { gerarForecast } from './fixtures-forecast.mjs';
 
@@ -29,6 +30,15 @@ const ROTAS = {
 		ordem: ['model', 'horizon', 'split', 'uf'],
 		forecast: true,
 	},
+	// rotas por país (/gold/{pais}/…): a tabela de cada país e o filtro `regiao` na coluna `uf`
+	'br/casos-semanal': { tabela: 'brasil', filtros: { epi_year: 'int' }, ordem: ['week_start'] },
+	'br/casos-regiao-semanal': { tabela: 'uf', filtros: { uf: 'str', epi_year: 'int' }, ordem: ['week_start', 'uf'] },
+	'br/casos-regiao-anual': { tabela: 'anualBr', filtros: { uf: 'str', epi_year: 'int' }, ordem: ['epi_year', 'uf'] },
+	'br/perfil': { tabela: 'perfilBr', filtros: { uf: 'str', epi_year: 'int' }, ordem: ['epi_year', 'uf', 'sex', 'age_band'] },
+	'ar/casos-semanal': { tabela: 'nacionalAr', filtros: { epi_year: 'int' }, ordem: ['week_start'] },
+	'ar/casos-regiao-semanal': { tabela: 'provinciaAr', filtros: { uf: 'str', epi_year: 'int' }, ordem: ['week_start', 'uf'] },
+	'ar/casos-regiao-anual': { tabela: 'anualAr', filtros: { uf: 'str', epi_year: 'int' }, ordem: ['epi_year', 'uf'] },
+	'ar/perfil': { tabela: 'perfilAr', filtros: { uf: 'str', epi_year: 'int' }, ordem: ['epi_year', 'uf', 'age_group_code'] },
 	'/forecast/predictions': {
 		tabela: 'predictions',
 		filtros: { model: 'str', horizon: 'int', uf: 'str', split: 'str' },
@@ -59,6 +69,7 @@ function inteiro(valor, { min, max, padrao }) {
 export function criarServidor() {
 	const dados = gerarFixtures();
 	dados.forecast = gerarForecast(dados);
+	Object.assign(dados, gerarAnalises(dados));
 	const estado = { falhar: false, atraso: 0, vazio: false };
 
 	return createServer(async (req, res) => {
@@ -95,7 +106,11 @@ export function criarServidor() {
 			return res.end(PNG);
 		}
 
-		const rota = ROTAS[url.pathname];
+		// /gold/{pais}/…: país fora de br/ar é 404 antes de qualquer consulta, como no backend real
+		const porPais = url.pathname.match(/^\/gold\/([^/]+)\/(casos-semanal|casos-regiao-semanal|casos-regiao-anual|perfil)$/);
+		if (porPais && !['br', 'ar'].includes(porPais[1])) return json(res, 404, { detail: `país não disponível: ${porPais[1]}` });
+		if (porPais && url.searchParams.has('regiao')) url.searchParams.set('uf', url.searchParams.get('regiao'));
+		const rota = porPais ? ROTAS[`${porPais[1]}/${porPais[2]}`] : ROTAS[url.pathname];
 		if (!rota) return json(res, 404, { detail: 'Not Found' });
 
 		const limit = inteiro(url.searchParams.get('limit'), { min: 1, max: MAX_LIMIT, padrao: DEFAULT_LIMIT });

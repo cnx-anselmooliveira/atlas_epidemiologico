@@ -1,0 +1,140 @@
+---
+// Canal endêmico: a incidência semanal do ano contra os quartis dos anos de referência, do país ou de
+// uma região, e o painel das regiões pela zona da semana mais recente. ?pais= (padrão br), ?uf=
+// (região), ?ano= (padrão: o último com dados). O painel lê as regiões só dos anos de referência e
+// do ano exibido.
+import AnaliseFiltros from '../components/AnaliseFiltros.astro';
+import BackendError from '../components/BackendError.astro';
+import CountrySwitcher from '../components/CountrySwitcher.astro';
+import DataTable from '../components/DataTable.astro';
+import EmptyState from '../components/EmptyState.astro';
+import EndemicChannelChart from '../components/EndemicChannelChart.astro';
+import Icon from '../components/Icon.astro';
+import PageHeader from '../components/PageHeader.astro';
+import SourceNote from '../components/SourceNote.astro';
+import { PAIS_PADRAO, nomeDaRegiao, paisDaUrl } from '../data/paises';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { ORDEM_ZONA, ROTULO_ZONA, canalEndemico, type Canal, type Zona } from '../lib/canal';
+import { formatarTaxa } from '../lib/format';
+import { gold } from '../lib/server/gold';
+import { carregar } from '../lib/server/pagina';
+
+const pais = paisDaUrl(Astro.url);
+const { dados } = pais;
+const param = Astro.url.searchParams;
+const ufPedida = param.get('uf');
+const uf = dados.regioes.some((r) => r.sigla === ufPedida) ? ufPedida : null;
+const local = uf ? nomeDaRegiao(pais, uf) : pais.nome;
+const casosDe = (s: { probable_cases?: number; confirmed_cases?: number }) => s[dados.colunaCasos] ?? 0;
+const paraCanal = (s: { epi_year: number; epi_week: number; incidence: number; probable_cases?: number; confirmed_cases?: number }) => ({
+	epi_year: s.epi_year,
+	epi_week: s.epi_week,
+	incidence: s.incidence,
+	casos: casosDe(s),
+});
+
+const carga = await carregar(Astro, async () => {
+	const g = (await gold()).pais(pais.codigo);
+	const serie = uf ? await g.serieRegiao(uf) : await g.serie();
+	const anos = [...new Set(serie.map((s) => s.epi_year))].sort((a, b) => a - b);
+	const pedido = Number(param.get('ano'));
+	const ano = anos.includes(pedido) ? pedido : (anos.at(-1) ?? new Date().getFullYear());
+	const canal = canalEndemico(serie.map(paraCanal), ano);
+	// painel: todas as regiões, só nos anos de referência e no ano exibido
+	const porAno = await Promise.all([...canal.anosReferencia, ano].map((a) => g.regioes(a)));
+	return { anos, ano, canal, regioes: porAno.flat() };
+});
+
+const NIVEL: Record<Zona, string> = { exito: 'green', seguranca: 'insufficient_history', alerta: 'yellow', epidemia: 'red' };
+const link = (sigla: string) => {
+	const p = new URLSearchParams();
+	if (pais.codigo !== PAIS_PADRAO) p.set('pais', pais.codigo);
+	p.set('uf', sigla);
+	if (carga) p.set('ano', String(carga.ano));
+	return `/canal-endemico?${p}`;
+};
+const painel = carga
+	? [...new Set(carga.regioes.map((s) => s.uf!))]
+			.map((sigla) => ({
+				sigla,
+				nome: nomeDaRegiao(pais, sigla),
+				canal: canalEndemico(carga.regioes.filter((s) => s.uf === sigla).map(paraCanal), carga.ano) as Canal,
+			}))
+			.sort((a, b) => {
+				const ordem = (c: Canal) => (c.insuficiente || !c.ultima?.zona ? 9 : ORDEM_ZONA[c.ultima.zona]);
+				return ordem(a.canal) - ordem(b.canal) || (b.canal.ultima?.valor ?? 0) - (a.canal.ultima?.valor ?? 0);
+			})
+	: [];
+const linhasPainel = painel.map(({ sigla, nome, canal }) => {
+	const u = canal.ultima;
+	const zona =
+		canal.insuficiente || !u?.zona
+			? { texto: 'Referência insuficiente', nivel: 'insufficient_history', rotuloNivel: 'Referência insuficiente' }
+			: { texto: ROTULO_ZONA[u.zona], nivel: NIVEL[u.zona], rotuloNivel: ROTULO_ZONA[u.zona] };
+	return {
+		regiao: { texto: nome, href: link(sigla) },
+		zona,
+		incidencia: u ? formatarTaxa(u.valor ?? 0) : '—',
+		q3: u ? formatarTaxa(u.q3) : '—',
+		anos: String(canal.anosComCasos),
+	};
+});
+const ultimaSemana = carga?.canal.ultima?.semana;
+const titulo = 'Canal endêmico';
+---
+
+<BaseLayout titulo={`${titulo} · ${local}`} descricao={`A incidência semanal de ${local} comparada com o esperado para a época do ano.`}>
+	<PageHeader titulo={titulo} subtitulo={`Se a incidência semanal de ${local} está dentro, acima ou abaixo do esperado para a época do ano.`}>
+		<Fragment slot="meta">
+			{carga?.regioes.at(-1) && <SourceNote geradoEm={carga.regioes.at(-1)!.gold_generated_at} fonte={pais.codigo === 'br' ? 'SINAN' : 'SNVS'} />}
+		</Fragment>
+		<div slot="acoes" class="ds-stack">
+			<CountrySwitcher atual={pais.codigo} url={Astro.url} />
+			{carga && <AnaliseFiltros pais={pais} regiao={{ valor: uf, rotulo: 'Local' }} ano={{ valor: carga.ano, opcoes: carga.anos }} rotulo="Filtros do canal" />}
+		</div>
+		<div class="ds-callout" role="note">
+			<Icon nome="info" />
+			<div>
+				"Acima do esperado" compara cada semana com o histórico do próprio lugar (quartis dos anos anteriores); não é um alerta oficial
+				da vigilância. {dados.aviso}
+			</div>
+		</div>
+	</PageHeader>
+
+	<div class="ds-container ds-stack ds-stack--xl ds-main">
+		{carga === null && <BackendError />}
+		{carga && carga.anos.length === 0 && <EmptyState texto={`Não há semanas com dados para ${local}.`} />}
+		{
+			carga && carga.anos.length > 0 && (
+				<>
+					<EndemicChannelChart
+						titulo={`Canal endêmico — ${local}, ${carga.ano}`}
+						subtitulo="Incidência por 100 mil habitantes, semana a semana, sobre as faixas dos anos anteriores."
+						canal={carga.canal}
+						local={local}
+						fonte={`Fonte: ${dados.fonte}.`}
+					/>
+					<section class="ds-paper" aria-labelledby="painel-regioes">
+						<header class="ds-section__header">
+							<h2 class="ds-section__title" id="painel-regioes">
+								{dados.rotuloRegiao === 'UF' ? 'UFs' : 'Províncias'} pela zona {ultimaSemana ? `da SE ${ultimaSemana}/${carga.ano}` : 'da semana mais recente'}
+							</h2>
+						</header>
+						<DataTable
+							colunas={[
+								{ chave: 'regiao', rotulo: dados.rotuloRegiao },
+								{ chave: 'zona', rotulo: 'Zona' },
+								{ chave: 'incidencia', rotulo: 'Incidência /100 mil', numerica: true },
+								{ chave: 'q3', rotulo: '3º quartil da semana', numerica: true },
+								{ chave: 'anos', rotulo: 'Anos de referência com casos', numerica: true },
+							]}
+							linhas={linhasPainel}
+							legenda={`${dados.rotuloRegiao} pela zona do canal endêmico na semana mais recente (o nome leva ao canal)`}
+							compacta
+						/>
+					</section>
+				</>
+			)
+		}
+	</div>
+</BaseLayout>

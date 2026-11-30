@@ -21,11 +21,11 @@
 
 ## 4. Páginas
 
-- [ ] 4.1 `/sazonalidade` com `?pais=`, `?ano=`, `?ordem=` e `?uf=` (cristas da região). Verificar com `frontend/tests/paginas.test.ts` (Brasil e Argentina no mock, ano padrão = último com dados, ordem pelo pico).
-- [ ] 4.2 `/canal-endemico` com país, região e ano, e o painel das regiões (link para o canal de cada uma, "referência insuficiente"). Verificar com testes de página (período de referência dito na página, região em epidemia primeiro, província com 4 anos).
-- [ ] 4.3 `/gravidade` (funil, letalidade com base pequena, pirâmide). Verificar com testes de página (Brasil com as cinco etapas; Argentina só com confirmados e os avisos do que a fonte não publica).
-- [ ] 4.4 `/evolucao` (mapa por semana e corrida do ranking), com `?semana=` e `?ano=`. Verificar com testes de página (semana da URL no mapa, ranking de 2024).
-- [ ] 4.5 Mock do backend com as rotas anual e de perfil e os dados das quatro telas nos dois países. Verificar com `mock-backend/server.test.ts`.
+- [x] 4.1 `/sazonalidade` com `?pais=`, `?ano=`, `?ordem=` e `?uf=` (cristas da região). Verificar com `frontend/tests/paginas.test.ts` (Brasil e Argentina no mock, ano padrão = último com dados, ordem pelo pico).
+- [x] 4.2 `/canal-endemico` com país, região e ano, e o painel das regiões (link para o canal de cada uma, "referência insuficiente"). Verificar com testes de página (período de referência dito na página, região em epidemia primeiro, província com 4 anos).
+- [x] 4.3 `/gravidade` (funil, letalidade com base pequena, pirâmide). Verificar com testes de página (Brasil com as cinco etapas; Argentina só com confirmados e os avisos do que a fonte não publica).
+- [x] 4.4 `/evolucao` (mapa por semana e corrida do ranking), com `?semana=` e `?ano=`. Verificar com testes de página (semana da URL no mapa, ranking de 2024).
+- [x] 4.5 Mock do backend com as rotas anual e de perfil e os dados das quatro telas nos dois países. Verificar com `mock-backend/server.test.ts`.
 
 ## 5. Navegação
 

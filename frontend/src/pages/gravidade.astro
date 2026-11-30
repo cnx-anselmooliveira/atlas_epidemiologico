@@ -1,0 +1,159 @@
+---
+// Gravidade e perfil: funil das etapas que a fonte publica, letalidade por região e pirâmide etária
+// do ano, do país ou de uma região. O que a fonte do país não publica é omitido com aviso (nunca
+// zerado). ?pais= (padrão br), ?uf=, ?ano= (padrão: o último com dados).
+import AnaliseFiltros from '../components/AnaliseFiltros.astro';
+import BackendError from '../components/BackendError.astro';
+import CountrySwitcher from '../components/CountrySwitcher.astro';
+import DataTable from '../components/DataTable.astro';
+import EmptyState from '../components/EmptyState.astro';
+import FunnelChart from '../components/FunnelChart.astro';
+import Icon from '../components/Icon.astro';
+import PageHeader from '../components/PageHeader.astro';
+import PyramidChart from '../components/PyramidChart.astro';
+import SourceNote from '../components/SourceNote.astro';
+import { PAIS_PADRAO, nomeDaRegiao, paisDaUrl } from '../data/paises';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { formatarInteiro } from '../lib/format';
+import { gold, type AnoRegiaoPais } from '../lib/server/gold';
+import { carregar } from '../lib/server/pagina';
+
+const pais = paisDaUrl(Astro.url);
+const { dados } = pais;
+const param = Astro.url.searchParams;
+const ufPedida = param.get('uf');
+const uf = dados.regioes.some((r) => r.sigla === ufPedida) ? ufPedida : null;
+const local = uf ? nomeDaRegiao(pais, uf) : pais.nome;
+const temGravidade = dados.colunaCasos === 'probable_cases';
+const BASE_PEQUENA = 100;
+const FAIXAS_BR = ['<1', '1-4', '5-9', '10-14', '15-19', '20-49', '50-64', '65+', 'ignorada'];
+
+const carga = await carregar(Astro, async () => {
+	const g = (await gold()).pais(pais.codigo);
+	const anuais = await g.anual();
+	const anos = [...new Set(anuais.map((a) => a.epi_year))].sort((a, b) => a - b);
+	const pedido = Number(param.get('ano'));
+	const ano = anos.includes(pedido) ? pedido : (anos.at(-1) ?? new Date().getFullYear());
+	return { anos, ano, anuais: anuais.filter((a) => a.epi_year === ano), perfil: anos.length ? await g.perfil(ano, uf ?? undefined) : [] };
+});
+
+const doLocal = (carga?.anuais ?? []).filter((a) => !uf || a.uf === uf);
+const soma = (c: keyof AnoRegiaoPais) => doLocal.reduce((t, a) => t + (Number(a[c]) || 0), 0);
+const etapas = temGravidade
+	? [
+			{ rotulo: 'Notificados', valor: soma('notified_cases') },
+			{ rotulo: 'Casos prováveis', valor: soma('probable_cases') },
+			{ rotulo: 'Com sinais de alarme', valor: soma('alarm_cases') },
+			{ rotulo: 'Dengue grave', valor: soma('severe_cases') },
+			{ rotulo: 'Óbitos', valor: soma('deaths') },
+		]
+	: [{ rotulo: 'Casos confirmados', valor: soma('confirmed_cases') }];
+
+const pct = (n: number) => `${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+const letalidade = temGravidade
+	? (carga?.anuais ?? [])
+			.map((a) => ({ a, taxa: a.probable_cases ? ((a.deaths ?? 0) / a.probable_cases) * 100 : 0 }))
+			.sort((x, y) => y.taxa - x.taxa)
+	: [];
+const maiorTaxa = Math.max(0.0001, ...letalidade.map((l) => l.taxa));
+const link = (sigla: string) => {
+	const p = new URLSearchParams();
+	if (pais.codigo !== PAIS_PADRAO) p.set('pais', pais.codigo);
+	p.set('uf', sigla);
+	if (carga) p.set('ano', String(carga.ano));
+	return `/gravidade?${p}`;
+};
+const linhasLetalidade = letalidade.map(({ a, taxa }) => ({
+	regiao: { texto: nomeDaRegiao(pais, a.uf), href: link(a.uf) },
+	letalidade: { texto: (a.probable_cases ?? 0) < BASE_PEQUENA ? `${pct(taxa)} (base pequena)` : pct(taxa), proporcao: taxa / maiorTaxa },
+	obitos: formatarInteiro(a.deaths ?? 0),
+	casos: formatarInteiro(a.probable_cases ?? 0),
+}));
+
+const faixas = temGravidade
+	? FAIXAS_BR
+	: [...new Map((carga?.perfil ?? []).map((p) => [p.age_group_code ?? p.age_band, p.age_band])).entries()]
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([, nome]) => nome);
+const valoresPerfil = (carga?.perfil ?? []).map((p) => ({
+	faixa: p.age_band,
+	sexo: p.sex,
+	casos: (temGravidade ? p.probable_cases : p.confirmed_cases) ?? 0,
+}));
+const titulo = 'Gravidade e perfil';
+const rotuloCasos = dados.rotuloCasos[0].toUpperCase() + dados.rotuloCasos.slice(1);
+const fonte = `Fonte: ${dados.fonte}.`;
+---
+
+<BaseLayout titulo={`${titulo} · ${local}`} descricao={`Gravidade, letalidade e perfil etário dos casos de dengue — ${local}.`}>
+	<PageHeader titulo={titulo} subtitulo={`Quão grave a dengue foi no ano e em quem ela pesou mais — ${local}.`}>
+		<Fragment slot="meta">
+			{carga?.anuais[0] && <SourceNote geradoEm={carga.anuais[0].gold_generated_at} fonte={pais.codigo === 'br' ? 'SINAN' : 'SNVS'} />}
+		</Fragment>
+		<div slot="acoes" class="ds-stack">
+			<CountrySwitcher atual={pais.codigo} url={Astro.url} />
+			{carga && <AnaliseFiltros pais={pais} regiao={{ valor: uf, rotulo: 'Local' }} ano={{ valor: carga.ano, opcoes: carga.anos }} rotulo="Filtros da gravidade" />}
+		</div>
+		<div class="ds-callout" role="note">
+			<Icon nome="info" />
+			<div>{dados.aviso}</div>
+		</div>
+	</PageHeader>
+
+	<div class="ds-container ds-stack ds-stack--xl ds-main">
+		{carga === null && <BackendError />}
+		{carga && carga.anos.length === 0 && <EmptyState texto={`Não há dados anuais para ${local}.`} />}
+		{
+			carga && carga.anos.length > 0 && (
+				<>
+					{!temGravidade && (
+						<div class="ds-callout ds-callout--warning" role="status">
+							<Icon nome="alert" />
+							<div>
+								A fonte de {pais.nome} não publica sinais de alarme, casos graves nem óbitos: o funil mostra só os casos confirmados, e a
+								letalidade não pode ser calculada.
+							</div>
+						</div>
+					)}
+					<FunnelChart
+						titulo={`Da notificação ao óbito — ${local}, ${carga.ano}`}
+						subtitulo={temGravidade ? 'Cada etapa com o total e a proporção sobre a etapa anterior.' : 'Só a etapa que a fonte publica.'}
+						etapas={etapas}
+						fonte={fonte}
+					/>
+					{temGravidade && (
+						<section class="ds-paper" aria-labelledby="letalidade">
+							<header class="ds-section__header">
+								<h2 class="ds-section__title" id="letalidade">
+									Letalidade por {dados.rotuloRegiao} — {carga.ano}
+								</h2>
+								<p class="ds-text-3">
+									Óbitos sobre casos prováveis, em %. Com menos de {BASE_PEQUENA} casos, a taxa é instável (base pequena).
+								</p>
+							</header>
+							<DataTable
+								colunas={[
+									{ chave: 'regiao', rotulo: dados.rotuloRegiao },
+									{ chave: 'letalidade', rotulo: 'Letalidade', numerica: true },
+									{ chave: 'obitos', rotulo: 'Óbitos', numerica: true },
+									{ chave: 'casos', rotulo: rotuloCasos, numerica: true },
+								]}
+								linhas={linhasLetalidade}
+								legenda={`Letalidade por ${dados.rotuloRegiao} em ${carga.ano}, da maior para a menor (o nome leva à gravidade dela)`}
+								compacta
+							/>
+						</section>
+					)}
+					<PyramidChart
+						titulo={`Perfil etário — ${local}, ${carga.ano}`}
+						subtitulo={`${rotuloCasos} por faixa etária${temGravidade ? ' e sexo' : ''}.`}
+						faixas={faixas}
+						valores={valoresPerfil}
+						rotuloCasos={rotuloCasos}
+						fonte={fonte}
+					/>
+				</>
+			)
+		}
+	</div>
+</BaseLayout>
