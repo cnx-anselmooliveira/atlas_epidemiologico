@@ -1,0 +1,89 @@
+---
+// Seletor de país (slot "acoes" do PageHeader): bandeira e nome dos 12 países da América do Sul.
+// Funciona sem JavaScript: cada país disponível é um link `?pais=` para a mesma página, mantendo os
+// outros parâmetros da URL, menos a região (`uf`), que não existe no outro país. O Brasil, padrão,
+// não vai na URL. Os indisponíveis não têm link: aria-disabled e "em breve". No celular a fileira
+// rola só dentro do seletor (.ds-segmented), sem rolagem horizontal da página.
+import { PAISES, PAIS_PADRAO, type CodigoPais } from '../data/paises';
+
+interface Props {
+	atual: CodigoPais;
+	/** URL da página (Astro.url): caminho e parâmetros a manter. */
+	url: URL;
+}
+const { atual, url } = Astro.props;
+
+const destino = (codigo: CodigoPais) => {
+	const p = new URLSearchParams(url.searchParams);
+	p.delete('uf');
+	if (codigo === PAIS_PADRAO) p.delete('pais');
+	else p.set('pais', codigo);
+	const q = p.toString();
+	return q ? `${url.pathname}?${q}` : url.pathname;
+};
+---
+
+<nav class="paises" aria-label="País">
+	<div class="ds-segmented lista">
+		{
+			PAISES.map((p) =>
+				p.disponivel ? (
+					<a href={destino(p.codigo)} aria-current={p.codigo === atual ? 'true' : undefined}>
+						<img src={p.bandeira} alt={p.nome} width="20" height="15" />
+						<span aria-hidden="true">{p.nome}</span>
+					</a>
+				) : (
+					<span class="indisponivel" role="link" aria-disabled="true" title={`${p.nome}: em breve`}>
+						<img src={p.bandeira} alt={p.nome} width="20" height="15" />
+						<span aria-hidden="true">{p.nome}</span>
+						<span class="ds-sr-only">: em breve</span>
+					</span>
+				),
+			)
+		}
+	</div>
+</nav>
+
+<style>
+	.paises {
+		max-width: 100%;
+		min-width: 0;
+	}
+	.lista {
+		max-width: 100%;
+	}
+	.lista > a,
+	.indisponivel {
+		gap: var(--space-2);
+		white-space: nowrap;
+	}
+	img {
+		flex: none;
+		width: 20px;
+		height: 15px;
+		border-radius: 2px;
+		box-shadow: 0 0 0 1px var(--border-subtle);
+	}
+	/* mesma caixa dos links do .ds-segmented, sem cor de ação */
+	.indisponivel {
+		display: inline-flex;
+		align-items: center;
+		height: 32px;
+		padding-inline: var(--space-3);
+		color: var(--text-disabled);
+		font-size: var(--text-label-sm);
+		font-weight: var(--weight-bold);
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		cursor: not-allowed;
+		box-shadow: inset 1px 0 0 var(--border-default);
+	}
+	.indisponivel img {
+		opacity: 0.45;
+		filter: grayscale(0.6);
+	}
+	.lista > a:focus-visible {
+		box-shadow: var(--focus-ring);
+		outline: none;
+	}
+</style>

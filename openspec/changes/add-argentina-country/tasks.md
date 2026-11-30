@@ -33,15 +33,15 @@
 
 ## 5. API por país
 
-- [ ] 5.1 `tables.py` e as rotas `/gold/{pais}/casos-semanal` e `/gold/{pais}/casos-regiao-semanal` (filtros `regiao`, `epi_year`), com `pais` em `br` ou `ar` (404 sem consulta para os outros) e as rotas atuais do Brasil como aliases. Verificar com `backend/tests/test_api.py`: Argentina por província e ano, 404 do Paraguai sem chamar o repositório, e as rotas antigas com a mesma resposta.
+- [x] 5.1 `tables.py` e as rotas `/gold/{pais}/casos-semanal` e `/gold/{pais}/casos-regiao-semanal` (filtros `regiao`, `epi_year`), com `pais` em `br` ou `ar` (404 sem consulta para os outros) e as rotas atuais do Brasil como aliases. Verificar com `backend/tests/test_api.py`: Argentina por província e ano, 404 do Paraguai sem chamar o repositório, e as rotas antigas com a mesma resposta.
 - [ ] 5.2 `?pais=` nas rotas `/forecast/*` (padrão `br`), filtrando por `country`. Verificar com testes: sem país = Brasil, com `ar` só linhas argentinas, figuras no caminho do país.
 - [ ] 5.3 Rota `/geo/{pais}`: GeoJSON das províncias a partir de `silver_geo_provincia_argentina`, com cache Redis por geração da tabela e 503 genérico sem cache e sem banco. Verificar com testes (primeiro pedido grava, segundo vem do cache, geração nova invalida, 503 sem detalhes) e com `curl` em hml.
 - [ ] 5.4 Documentar as rotas em `backend/README.md`. Verificar com `curl` de cada rota documentada em hml.
 
 ## 6. Site com seletor de país
 
-- [ ] 6.1 Bandeiras: SVG 4:3 dos 12 países sul-americanos de `flag-icons` em `frontend/public/flags/` com a licença MIT, e o registro `data/paises.ts` (código, nome, bandeira, disponível, regiões, fonte, aviso), com `data/provincias-ar.ts`. Verificar com teste de que cada país tem um SVG com `viewBox` e que só Brasil e Argentina estão disponíveis.
-- [ ] 6.2 `CountrySwitcher.astro`: links com `aria-current`, `aria-disabled` e "em breve" nos indisponíveis, mantendo os outros parâmetros da URL, estilo `.ds-segmented` com tokens do design system e sem JavaScript. Verificar com testes de componente (atributos, links preservando parâmetros, indisponível sem `href`).
+- [x] 6.1 Bandeiras: SVG 4:3 dos 12 países sul-americanos de `flag-icons` em `frontend/public/flags/` com a licença MIT, e o registro `data/paises.ts` (código, nome, bandeira, disponível, regiões, fonte, aviso), com `data/provincias-ar.ts`. Verificar com teste de que cada país tem um SVG com `viewBox` e que só Brasil e Argentina estão disponíveis.
+- [x] 6.2 `CountrySwitcher.astro`: links com `aria-current`, `aria-disabled` e "em breve" nos indisponíveis, mantendo os outros parâmetros da URL, estilo `.ds-segmented` com tokens do design system e sem JavaScript. Verificar com testes de componente (atributos, links preservando parâmetros, indisponível sem `href`).
 - [ ] 6.3 `/serie-historica`, `/mapa` e `/previsao` com `?pais=` (padrão `br`): regiões, totais, textos de fonte e aviso de definição de caso por país; mapa recebendo a URL da geometria (asset do Brasil, `/geo/ar` da Argentina); previsão com `pais` em todas as chamadas; links do cabeçalho mantendo o país. O mock do backend ganha dados da Argentina. Verificar com `frontend/tests/paginas.test.ts` (as três páginas nos dois países, endereços atuais = Brasil, país mantido na navegação).
 - [ ] 6.4 Smoke do Playwright: troca de país nas três páginas, 360 px sem rolagem horizontal da página, bandeira indisponível sem efeito, páginas sem JavaScript com o seletor funcionando. Verificar com o smoke verde no CI.
 - [ ] 6.5 Documentar o seletor e o registro de países em `frontend/README.md` (como tornar um país disponível). Verificar que os passos do texto batem com `data/paises.ts`.
