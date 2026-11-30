@@ -555,7 +555,8 @@ def baixar_para_landing(session, bucket, recurso: dict, timeout: int = 600) -> d
         buffer = io.StringIO()
         norm[norm["epi_year"] == ano].to_csv(buffer, index=False, columns=list(COLUNAS))
         blob_normalizado(bucket, r.id, ano).upload_from_string(buffer.getvalue(), content_type="text/csv")
-        log.info("%s: ano %s -> %s linhas, %s casos", r.id[:8], ano, fmt_int(t["linhas"]), fmt_int(t["casos"]))
+        linhas, casos = fmt_int(t["linhas"]), fmt_int(t["casos"])
+        log.info("%s: ano %s -> %s linhas, %s casos", r.id[:8], ano, linhas, casos)
     original = blob_original(bucket, r.objeto)
     original.metadata = {
         "nome": r.nome[:200],

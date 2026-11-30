@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     atlas_env: Literal["dev", "hml", "prod"] = "dev"
     bq_dataset_gold: str | None = None
     bq_dataset_forecast: str | None = None
+    # geometrias das regiões (rota /geo/{pais}); BQ_DATASET_SILVER sobrepõe
+    bq_dataset_silver: str | None = None
     # Figuras dos modelos: só este bucket e o prefixo forecast/ são lidos (conta de leitura própria)
     forecast_bucket: str = "ppgcc-bucket"
     forecast_prefix: str = "forecast/"
@@ -42,6 +44,7 @@ class Settings(BaseSettings):
         sufixo = SUFIXOS[self.atlas_env]
         self.bq_dataset_gold = self.bq_dataset_gold or f"gold{sufixo}"
         self.bq_dataset_forecast = self.bq_dataset_forecast or f"forecast{sufixo}"
+        self.bq_dataset_silver = self.bq_dataset_silver or f"silver{sufixo}"
         return self
 
 

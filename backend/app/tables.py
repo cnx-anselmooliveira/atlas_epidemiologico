@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 class GoldTable:
     table: str
     columns: tuple[str, ...]
-    # dataset de origem: "gold" (padrão) ou "forecast" (previsões exportadas do MLflow)
+    # dataset de origem: "gold" (padrão), "forecast" (previsões exportadas do MLflow) ou "silver" (geometrias)
     origem: str = "gold"
     # coluna filtrável → tipo do parâmetro no BigQuery
     filters: dict[str, str] = field(default_factory=dict)
@@ -175,6 +175,18 @@ PAISES = {
         perfil=PERFIL_CASOS_ARGENTINA,
     ),
 }
+
+# --- geometria das regiões (dataset silver; carga: airflow/dags/atlas_ingest/geo_argentina.py).
+# O Brasil não está aqui: o site usa o arquivo estático brasil-uf.json.
+GEO_PROVINCIA_ARGENTINA = GoldTable(
+    table="silver_geo_provincia_argentina",
+    origem="silver",
+    columns=("uf", "province_name"),
+    order_by=("uf",),
+)
+
+# país → (tabela, coluna com o nome da região)
+GEO = {"ar": (GEO_PROVINCIA_ARGENTINA, "province_name")}
 
 # --- previsões (dataset forecast, mantido pela DAG process_forecast_export_atlas) ---
 # Só as visões forecast_current_*: a run vigente de cada modelo e horizonte.

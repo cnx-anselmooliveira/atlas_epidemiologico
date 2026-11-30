@@ -33,7 +33,15 @@ class FakeRepo(GoldRepository):
         linhas.sort(key=lambda r: tuple(r[c] for c in t.order_by))
         return linhas[offset : offset + limit]
 
+    def consultar_geo(self, t):
+        if self.falhar:
+            raise self.falhar
+        self.consultas += 1
+        return [dict(r) for r in self.linhas.get(t.table, [])]
+
     def geracao(self, t):
+        if self.falhar:
+            raise self.falhar
         return self.geracoes.get(t.table, "g1")
 
     def verificar(self):
@@ -102,6 +110,10 @@ def repo():
             "gold_dengue_casos_provaveis_brasil_semanal": brasil,
             "gold_dengue_casos_provincia_semanal_argentina": provincias,
             "gold_dengue_casos_argentina_semanal": argentina,
+            "silver_geo_provincia_argentina": [
+                {"uf": uf, "province_name": nome, "geojson": _quadrado_geojson(oeste)}
+                for uf, nome, oeste in [("N", "Misiones", -55.123456), ("X", "Córdoba", -65.0)]
+            ],
             "gold_dengue_casos_uf_anual": [
                 {
                     "uf": uf,
@@ -149,6 +161,13 @@ def repo():
             ],
         }
     )
+
+
+def _quadrado_geojson(oeste):
+    import json
+
+    anel = [[oeste, -27.0], [oeste + 1, -27.0], [oeste + 1, -26.0], [oeste, -26.0], [oeste, -27.0]]
+    return json.dumps({"type": "MultiPolygon", "coordinates": [[anel]]})
 
 
 def _semana_argentina(uf, nome, inicio, ano, semana, casos):
