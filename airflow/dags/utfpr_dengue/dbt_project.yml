@@ -26,13 +26,22 @@ clean-targets:         # directories to be removed by `dbt clean`
   - "target"
   - "dbt_packages"
 
+# País de cada seed e model (tag `brasil` ou `argentina`): a dbt_brasil seleciona tag:brasil e a
+# dbt_argentina, tag:argentina. Todo seed e model da ETL tem exatamente uma das duas (test_dags.py
+# confere). As tags se somam pela hierarquia de pastas, então ficam no nó, não na pasta. Os legados
+# multi-país (silver_dengue_weekly_cases, kpi_*, alert_level, Bolívia/Colômbia/PAHO) ficam com o Brasil.
+# Os da Argentina com tag no próprio arquivo: bronze_dengue_argentina,
+# silver_dengue_casos_provincia_semana_argentina, gold_dengue_casos_*argentina* e os seeds
+# seed_provincia_argentina e seed_populacao_provincia_argentina.
 seeds:
   utfpr_dengue:
     +schema: bronze
     seed_dim_provincia_argentina:
+      +tags: [argentina]
       +column_types:
         province_code: string
     seed_populacao_admin1:
+      +tags: [brasil]
       +column_types:
         country_iso3: string
         admin1_name: string
@@ -40,6 +49,7 @@ seeds:
         population_year: int64
         source_name: string
     seed_populacao_municipio_brasil:
+      +tags: [brasil]
       +column_types:
         municipality_id: int64
         municipality_name: string
@@ -47,7 +57,10 @@ seeds:
         population: int64
         population_year: int64
         source_name: string
+    seed_populacao_uf_anual:
+      +tags: [brasil]
     seed_populacao_departamento_argentina:
+      +tags: [argentina]
       +column_types:
         province_code: string
         department_name: string
@@ -59,12 +72,44 @@ models:
   utfpr_dengue:
     metricflow_time_spine:
       +schema: gold
+      +tags: [brasil]
     bronze:
       +materialized: view
       +schema: bronze
+      bronze_dengue_bolivia: {+tags: [brasil]}
+      bronze_dengue_brasil: {+tags: [brasil]}
+      bronze_dengue_colombia: {+tags: [brasil]}
+      bronze_dengue_equador_cases: {+tags: [brasil]}
+      bronze_dengue_equador_weekly_agg: {+tags: [brasil]}
+      bronze_dengue_paho_americas: {+tags: [brasil]}
+      bronze_dengue_peru: {+tags: [brasil]}
+      bronze_dim_municipio_brasil: {+tags: [brasil]}
     silver:
       +materialized: table
       +schema: silver
+      silver_dengue_cases_brasil: {+tags: [brasil]}
+      silver_dengue_casos_uf_semana_brasil: {+tags: [brasil]}
+      silver_dengue_weekly_cases: {+tags: [brasil]}
+      silver_dim_country: {+tags: [brasil]}
+      silver_dim_municipio_brasil: {+tags: [brasil]}
+      silver_populacao_uf_anual: {+tags: [brasil]}
+      silver_relevo_uf_brasil: {+tags: [brasil]}
     gold:
       +materialized: table
       +schema: gold
+      gold_dengue_alert_level_weekly: {+tags: [brasil]}
+      gold_dengue_brasil_demographics: {+tags: [brasil]}
+      gold_dengue_casos_provaveis_brasil_semanal: {+tags: [brasil]}
+      gold_dengue_casos_provaveis_uf_semanal: {+tags: [brasil]}
+      gold_dengue_data_quality: {+tags: [brasil]}
+      gold_dengue_epi_curve_weekly: {+tags: [brasil]}
+      gold_dengue_growth_wow_country: {+tags: [brasil]}
+      gold_dengue_incidence_rate_country_weekly: {+tags: [brasil]}
+      gold_dengue_kpi_country_month: {+tags: [brasil]}
+      gold_dengue_kpi_country_year: {+tags: [brasil]}
+      gold_dengue_municipio_epi_curve_weekly: {+tags: [brasil]}
+      gold_dengue_top_admin1_ranking: {+tags: [brasil]}
+      gold_dim_populacao_admin1: {+tags: [brasil]}
+      gold_dim_populacao_municipio_brasil: {+tags: [brasil]}
+      gold_dengue_departamento_epi_curve_weekly_argentina: {+tags: [argentina]}
+      gold_dim_populacao_departamento_argentina: {+tags: [argentina]}
