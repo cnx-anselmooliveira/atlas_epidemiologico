@@ -99,7 +99,9 @@ def planejar_carga() -> dict:
     return plano.as_dict()
 
 
-@task(retries=1, map_index_template="{{ task.op_kwargs['item']['ano'] }}")
+# Sem map_index_template: o mapeamento é do grupo (carga_ano), e o argumento `item` não está em
+# task.op_kwargs na hora de renderizar; o template quebrava a tarefa depois de a carga terminar.
+@task(retries=1)
 def carregar_bronze(item: dict) -> dict:
     """Substitui a partição do ano pelo arquivo vigente e devolve as contagens para a validação."""
     from atlas_ingest import gcp

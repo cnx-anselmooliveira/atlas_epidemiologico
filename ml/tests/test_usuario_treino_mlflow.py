@@ -25,6 +25,7 @@ class MLflowFalso:
         self.modelos = list(modelos)
         self.escritas = []
         self.tem_experimento = True
+        self.padrao = "READ"  # permissão padrão do servidor, sem concessão explícita
 
     def __call__(self, metodo, caminho, corpo=None):
         corpo = dict(corpo or {})
@@ -50,19 +51,21 @@ class MLflowFalso:
             return 200, {"experiment_id": "7"}
         if caminho.endswith("/registered-models/search"):
             return 200, {"registered_models": [{"name": n} for n in self.modelos]}
-        for tipo, chave, campo in (
-            ("experiments", "experiment_id", "experiment_permission"),
-            ("registered-models", "name", "registered_model_permission"),
-        ):
-            base = f"/api/2.0/mlflow/{tipo}/permissions/"
-            if caminho.startswith(base):
-                k = (tipo, corpo[chave], corpo["username"])
-                acao = caminho.removeprefix(base)
-                if acao == "get":
-                    if k not in self.permissoes:
-                        return 404, {"error_code": "NOT_FOUND"}
-                    return 200, {campo: {"permission": self.permissoes[k]}}
+        base = "/api/3.0/mlflow/users/permissions/"
+        if caminho.startswith(base):
+            # MLflow 3.18+: uma API para todos os recursos; o get devolve a permissão efetiva
+            assert corpo["resource_type"] in ("experiment", "registered_model")
+            k = (corpo["resource_type"], corpo["resource_id"], corpo["username"])
+            acao = caminho.removeprefix(base)
+            if acao == "get":
+                return 200, {"permission": self.permissoes.get(k, self.padrao)}
+            if acao == "grant":
+                if k in self.permissoes:
+                    return 400, {"error_code": "RESOURCE_ALREADY_EXISTS"}
                 self.permissoes[k] = corpo["permission"]
+                return 200, {}
+            if acao == "revoke":
+                self.permissoes.pop(k)
                 return 200, {}
         raise AssertionError(f"rota inesperada {metodo} {caminho}")
 
@@ -81,9 +84,9 @@ def test_cria_o_usuario_com_edit_no_experimento_e_nos_modelos_do_ambiente():
     resumo = modulo().aplicar(falso, "hml", SENHA, saidas.append)
     assert falso.usuarios == {"treino-cloudrun-hml": SENHA}
     assert falso.permissoes == {
-        ("experiments", "7", "treino-cloudrun-hml"): "EDIT",
-        ("registered-models", "atlas-br-svr-h1_hml", "treino-cloudrun-hml"): "EDIT",
-        ("registered-models", "atlas-br-lstm-h4_hml", "treino-cloudrun-hml"): "EDIT",
+        ("experiment", "7", "treino-cloudrun-hml"): "EDIT",
+        ("registered_model", "atlas-br-svr-h1_hml", "treino-cloudrun-hml"): "EDIT",
+        ("registered_model", "atlas-br-lstm-h4_hml", "treino-cloudrun-hml"): "EDIT",
     }
     assert resumo["estado"] == "criado" and set(resumo["modelos"]) == {
         "atlas-br-svr-h1_hml",
@@ -105,7 +108,7 @@ def test_segunda_execucao_nao_muda_permissoes():
 
 def test_permissao_menor_sobe_para_edit():
     falso = MLflowFalso(MODELOS)
-    falso.permissoes[("registered-models", "atlas-br-svr-h1_hml", "treino-cloudrun-hml")] = "READ"
+    falso.permissoes[("registered_model", "atlas-br-svr-h1_hml", "treino-cloudrun-hml")] = "READ"
     resumo = modulo().aplicar(falso, "hml", SENHA, lambda _: None)
     assert resumo["modelos"]["atlas-br-svr-h1_hml"] == "READ -> EDIT"
 
@@ -143,5 +146,5 @@ def test_mlflow_novo_cria_o_experimento_e_da_edit():
     saidas = []
     modulo().aplicar(falso, "prod", SENHA, saidas.append)
     assert ("POST", "/api/2.0/mlflow/experiments/create") in falso.escritas
-    assert falso.permissoes[("experiments", "7", "treino-cloudrun-prod")] == "EDIT"
+    assert falso.permissoes[("experiment", "7", "treino-cloudrun-prod")] == "EDIT"
     assert any("criado" in s for s in saidas)

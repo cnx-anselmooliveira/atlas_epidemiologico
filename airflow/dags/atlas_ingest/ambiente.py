@@ -17,6 +17,7 @@ AMBIENTES = ("dev", "hml", "prod")
 TABELA_BRONZE_SINAN = "sinan_dengue_opendatasus"
 TABELA_BRONZE_ARGENTINA = "bronze_dengue_argentina_arquivos"
 TABELA_GOLD_CASOS = "gold_dengue_casos_provaveis_uf_semanal"
+TABELA_GOLD_ARGENTINA = "gold_dengue_casos_provincia_semanal_argentina"
 
 
 class AmbienteInvalido(ValueError):
@@ -73,6 +74,11 @@ def bronze_sinan(valor: str | None = None) -> str:
 def gold_casos(valor: str | None = None) -> str:
     """`dataset.tabela` da gold de casos prováveis por UF e semana no ambiente."""
     return f"{dataset('gold', valor)}.{TABELA_GOLD_CASOS}"
+
+
+def gold_argentina(valor: str | None = None) -> str:
+    """`dataset.tabela` da gold de casos confirmados por província e semana da Argentina no ambiente."""
+    return f"{dataset('gold', valor)}.{TABELA_GOLD_ARGENTINA}"
 
 
 def descrever(valor: str | None = None) -> str:

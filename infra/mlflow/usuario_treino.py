@@ -98,19 +98,33 @@ def garantir_usuario(req: Requisicao, usuario: str, senha: str) -> str:
     return "criado"
 
 
-def _garantir_permissao(req: Requisicao, tipo: str, chave: str, valor: str, usuario: str) -> str:
-    base = f"/api/2.0/mlflow/{tipo}/permissions"
-    status, corpo = req("GET", f"{base}/get", {chave: valor, "username": usuario})
-    if status == 200:
-        atual = (corpo.get(f"{tipo[:-1].replace('-', '_')}_permission") or {}).get("permission")
-        if atual == PERMISSAO:
-            return "já tinha"
-        st, cp = req("PATCH", f"{base}/update", {chave: valor, "username": usuario, "permission": PERMISSAO})
-        _ok(st, cp, f"atualizar a permissão em {valor}")
-        return f"{atual} -> {PERMISSAO}"
-    st, cp = req("POST", f"{base}/create", {chave: valor, "username": usuario, "permission": PERMISSAO})
-    _ok(st, cp, f"dar {PERMISSAO} em {valor}")
-    return "concedida"
+# API de permissões do MLflow 3.18+ (as rotas antigas /api/2.0/.../permissions/* não existem mais)
+PERMISSOES = "/api/3.0/mlflow/users/permissions"
+SUFICIENTES = {PERMISSAO, "MANAGE"}
+
+
+def _garantir_permissao(req: Requisicao, tipo: str, recurso: str, usuario: str) -> str:
+    """EDIT do usuário no recurso (`tipo` = experiment ou registered_model).
+
+    O `get` devolve a permissão efetiva (com a padrão do servidor quando não há concessão); o `grant`
+    falha com RESOURCE_ALREADY_EXISTS se já há uma concessão explícita, que então é trocada.
+    """
+    alvo = {"username": usuario, "resource_type": tipo, "resource_id": recurso}
+    status, corpo = req("GET", f"{PERMISSOES}/get", alvo)
+    _ok(status, corpo, f"consultar a permissão em {recurso}")
+    atual = corpo.get("permission")
+    if atual in SUFICIENTES:
+        return "já tinha"
+    st, cp = req("POST", f"{PERMISSOES}/grant", {**alvo, "permission": PERMISSAO})
+    if st < 300:
+        return "concedida"
+    if cp.get("error_code") != "RESOURCE_ALREADY_EXISTS":
+        _ok(st, cp, f"dar {PERMISSAO} em {recurso}")
+    st, cp = req("POST", f"{PERMISSOES}/revoke", alvo)
+    _ok(st, cp, f"trocar a permissão em {recurso}")
+    st, cp = req("POST", f"{PERMISSOES}/grant", {**alvo, "permission": PERMISSAO})
+    _ok(st, cp, f"dar {PERMISSAO} em {recurso}")
+    return f"{atual} -> {PERMISSAO}"
 
 
 def modelos_registrados(req: Requisicao) -> list[str]:
@@ -147,13 +161,13 @@ def aplicar(req: Requisicao, ambiente: str, senha: str, saida=print) -> dict:
     else:
         _ok(status, corpo, f"achar o experimento {EXPERIMENTO}")
         exp_id = corpo["experiment"]["experiment_id"]
-    resumo["experimento"] = _garantir_permissao(req, "experiments", "experiment_id", exp_id, usuario)
+    resumo["experimento"] = _garantir_permissao(req, "experiment", exp_id, usuario)
     saida(f"experimento {EXPERIMENTO} ({exp_id}): {PERMISSAO} {resumo['experimento']}")
 
     modelos = sorted(n for n in modelos_registrados(req) if modelo_do_ambiente(n, ambiente))
     resumo["modelos"] = {}
     for nome in modelos:
-        resumo["modelos"][nome] = _garantir_permissao(req, "registered-models", "name", nome, usuario)
+        resumo["modelos"][nome] = _garantir_permissao(req, "registered_model", nome, usuario)
     novos = sum(1 for v in resumo["modelos"].values() if v != "já tinha")
     saida(f"modelos do ambiente: {len(modelos)} ({novos} com permissão nova ou alterada)")
     return resumo

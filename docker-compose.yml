@@ -142,6 +142,9 @@ services:
       MLFLOW_ADMIN_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:?}
       MLFLOW_FLASK_SERVER_SECRET_KEY: ${MLFLOW_FLASK_SECRET_KEY:?}
       MLFLOW_ALLOWED_HOSTS: ${MLFLOW_HOST:-mlflow.invalid},mlflow,mlflow:5000
+      # O MLflow 3.x recusa POST/PUT/DELETE do navegador com Origin fora desta lista ("Cross-origin request
+      # blocked"); a própria UI, servida pelo domínio público, precisa estar nela.
+      MLFLOW_SERVER_CORS_ALLOWED_ORIGINS: https://${MLFLOW_HOST:-mlflow.invalid}
       MLFLOW_WORKERS: ${MLFLOW_WORKERS:-1}
       # O MLflow 3.x sobe por padrão um executor de jobs (avaliação de GenAI, otimização de prompts) com
       # ~9 processos huey de ~220 MB: quase os 2 GB do serviço, sem uso aqui. Desligado, o servidor fica

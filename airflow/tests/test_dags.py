@@ -62,38 +62,66 @@ def _dbt_task_ids(dag):
     return [t for t in dag.task_ids if _layer_of(t) in ETL_LAYERS]
 
 
+DBT_PAISES = {"dbt_brasil": "brasil", "dbt_argentina": "argentina"}
+
+
 def test_etl_cosmos_grupos_em_cadeia():
-    dag = _dagbag().dags["dbt_brasil"]
-    assert dag.max_active_runs == 1
-    # cada tarefa é um processo dbt dentro do scheduler: limitado para não derrubá-lo na VPS
-    assert dag.max_active_tasks == 2
-    dbt = _dbt_task_ids(dag)
-    assert {_layer_of(t) for t in dbt} == set(ETL_LAYERS)
-    for task_id in dbt:
-        assert dag.get_task(task_id).retries == 0, f"{task_id} não pode ter retentativa"
-    # cada camada só depende da anterior (ou dela mesma)
-    order = {layer: i for i, layer in enumerate(ETL_LAYERS)}
-    crossings = set()
-    for task_id in dbt:
-        for up in dag.get_task(task_id).upstream_task_ids:
-            if _layer_of(up) not in order:
-                continue
-            a, b = order[_layer_of(up)], order[_layer_of(task_id)]
-            assert a <= b, f"{up} -> {task_id} volta de camada"
-            if a < b:
-                crossings.add((a, b))
-    assert crossings == {(0, 1), (1, 2), (2, 3)}, crossings
+    for dag_id in DBT_PAISES:
+        dag = _dagbag().dags[dag_id]
+        assert dag.max_active_runs == 1, dag_id
+        # cada tarefa é um processo dbt dentro do scheduler: limitado para não derrubá-lo na VPS
+        assert dag.max_active_tasks == 2, dag_id
+        dbt = _dbt_task_ids(dag)
+        assert {_layer_of(t) for t in dbt} == set(ETL_LAYERS), dag_id
+        for task_id in dbt:
+            assert dag.get_task(task_id).retries == 0, f"{dag_id}: {task_id} não pode ter retentativa"
+        # cada camada só depende da anterior (ou dela mesma)
+        order = {layer: i for i, layer in enumerate(ETL_LAYERS)}
+        crossings = set()
+        for task_id in dbt:
+            for up in dag.get_task(task_id).upstream_task_ids:
+                if _layer_of(up) not in order:
+                    continue
+                a, b = order[_layer_of(up)], order[_layer_of(task_id)]
+                assert a <= b, f"{dag_id}: {up} -> {task_id} volta de camada"
+                if a < b:
+                    crossings.add((a, b))
+        assert crossings == {(0, 1), (1, 2), (2, 3)}, (dag_id, crossings)
+
+
+def _pais_do_node(node: str) -> str:
+    # os nós da Argentina têm o país no nome; todo o resto (legados multi-país inclusos) é do Brasil
+    return "argentina" if "argentina" in node else "brasil"
 
 
 def test_etl_cosmos_cobre_cada_model_uma_vez():
-    dag = _dagbag().dags["dbt_brasil"]
-    dbt = _dbt_task_ids(dag)
+    """Cada seed e model da ETL numa DAG só (a do seu país) e na camada certa."""
+    bag = _dagbag()
+    dbt = {dag_id: _dbt_task_ids(bag.dags[dag_id]) for dag_id in DBT_PAISES}
     for node, expected in _project_nodes().items():
-        layers = {
-            _layer_of(t) for t in dbt if t.split(".")[1] == node or t.split(".")[1].startswith(node + "_")
-        }
-        assert layers == {expected}, f"{node}: esperado em {expected}, encontrado em {layers}"
-    assert any(t.startswith("gold.gold_dengue_casos_provaveis_uf_semanal") for t in dbt)
+        for dag_id, tag in DBT_PAISES.items():
+            layers = {
+                _layer_of(t)
+                for t in dbt[dag_id]
+                if t.split(".")[1] == node or t.split(".")[1].startswith(node + "_")
+            }
+            esperado = {expected} if _pais_do_node(node) == tag else set()
+            assert layers == esperado, f"{dag_id}: {node} esperado em {esperado}, encontrado em {layers}"
+    assert any(t.startswith("gold.gold_dengue_casos_provaveis_uf_semanal") for t in dbt["dbt_brasil"])
+    gold_ar = "gold.gold_dengue_casos_provincia_semanal_argentina"
+    assert any(t.startswith(gold_ar) for t in dbt["dbt_argentina"])
+
+
+def test_dbt_seleciona_pela_tag_do_pais():
+    _dagbag()  # põe a pasta das DAGs no sys.path, como o Airflow
+    from atlas_ingest.dbt_pais import PAISES, camadas
+
+    assert {p.dag_id: p.tag for p in PAISES.values()} == DBT_PAISES
+    for tag in DBT_PAISES.values():
+        seletores = [s for lista in camadas(tag).values() for s in lista]
+        assert all(s.endswith(f",tag:{tag}") for s in seletores), seletores
+    assert (PAISES["ar"].bronze, PAISES["ar"].gold) == ("bronze_argentina", "gold_argentina")
+    assert (PAISES["br"].bronze, PAISES["br"].gold) == ("bronze_sinan", "gold_casos")
 
 
 SINAN = [
@@ -125,6 +153,8 @@ def test_ingestao_argentina():
         assert isinstance(dag.get_task(t), MappedOperator), t
     for t in ("carga_ano.carregar_bronze", "carga_ano.validar", "carga_ano.marcar_carregado"):
         assert dag.get_task(t).get_closest_mapped_task_group() is not None, t
+        # no grupo mapeado o argumento não está em task.op_kwargs: um template assim falha a tarefa no fim
+        assert "op_kwargs" not in str(getattr(dag.get_task(t), "map_index_template", None) or ""), t
     # o plano de carga sai depois dos downloads (os anos de cada arquivo só se conhecem lendo-o)
     planejar = dag.get_task("planejar_carga")
     assert {"baixar", "apagar"} <= planejar.upstream_task_ids and planejar.trigger_rule == "none_failed"
@@ -163,20 +193,21 @@ def test_ingestao_sinan_brasil():
     assert not _dbt_task_ids(dag), "o dbt fica na dbt_brasil"
 
 
-def test_dbt_brasil_decide_antes_do_dbt():
-    dag = _dagbag().dags["dbt_brasil"]
-    assert _sem_agenda(dag), "o dbt só roda disparado (etl_brasil ou à mão)"
-    assert dag.params["forcar_dbt"] is False
-    decidir = dag.get_task("decidir_dbt")
-    assert decidir.ignore_downstream_trigger_rules is True
-    assert decidir.upstream_task_ids == set()
-    roots_seed = [t for t in decidir.downstream_task_ids if _layer_of(t) == "seed"]
-    assert roots_seed, "decidir_dbt precisa vir antes do grupo seed"
-    # docs do dbt no fim: depois do gold, sem esperar, e pulada junto quando decidir_dbt pula
-    docs = dag.get_task("gerar_docs")
-    assert docs.trigger_dag_id == "process_dbt_docs_atlas" and docs.wait_for_completion is False
-    assert docs.upstream_task_ids and all(_layer_of(u) == "gold" for u in docs.upstream_task_ids)
-    assert docs.trigger_rule == "all_success"
+def test_dbt_decide_antes_do_dbt():
+    for dag_id in DBT_PAISES:
+        dag = _dagbag().dags[dag_id]
+        assert _sem_agenda(dag), f"{dag_id} só roda disparada (etl do país ou à mão)"
+        assert dag.params["forcar_dbt"] is False
+        decidir = dag.get_task("decidir_dbt")
+        assert decidir.ignore_downstream_trigger_rules is True
+        assert decidir.upstream_task_ids == set()
+        roots_seed = [t for t in decidir.downstream_task_ids if _layer_of(t) == "seed"]
+        assert roots_seed, f"{dag_id}: decidir_dbt precisa vir antes do grupo seed"
+        # docs do dbt no fim: depois do gold, sem esperar, e pulada junto quando decidir_dbt pula
+        docs = dag.get_task("gerar_docs")
+        assert docs.trigger_dag_id == "process_dbt_docs_atlas" and docs.wait_for_completion is False
+        assert docs.upstream_task_ids and all(_layer_of(u) == "gold" for u in docs.upstream_task_ids)
+        assert docs.trigger_rule == "all_success"
     assert "process_dbt_docs_atlas" in _dagbag().dags
 
 
@@ -264,6 +295,8 @@ def test_so_a_etl_brasil_tem_agenda():
     for dag_id in (
         "ingestao_sinan_brasil",
         "dbt_brasil",
+        "ingestao_argentina",
+        "dbt_argentina",
         "atlas_dengue_forecast_br",
         "process_forecast_export_atlas",
         "process_dbt_docs_atlas",
