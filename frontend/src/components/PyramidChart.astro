@@ -1,0 +1,168 @@
+---
+// Pirâmide etária dos casos do ano: faixas etárias nas linhas, mulheres à esquerda e homens à direita
+// quando a fonte publica o sexo; só barras por faixa quando não publica (com o aviso). Casos com sexo
+// ignorado ficam fora das barras e entram numa nota. A tabela traz casos e % de cada faixa e sexo.
+import { formatarInteiro } from '../lib/format';
+import DataTable from './DataTable.astro';
+
+export interface ValorFaixa {
+	faixa: string;
+	/** F, M, I (ignorado) ou null quando a fonte não publica o sexo. */
+	sexo: 'F' | 'M' | 'I' | null;
+	casos: number;
+}
+
+interface Props {
+	titulo: string;
+	subtitulo?: string;
+	/** Faixas na ordem, da mais nova para a mais velha. */
+	faixas: readonly string[];
+	valores: readonly ValorFaixa[];
+	rotuloCasos: string;
+	fonte?: string;
+}
+const { titulo, subtitulo, faixas, valores, rotuloCasos, fonte } = Astro.props;
+
+const comSexo = valores.some((v) => v.sexo === 'F' || v.sexo === 'M');
+const total = valores.reduce((s, v) => s + v.casos, 0);
+const soma = (faixa: string, f: (v: ValorFaixa) => boolean) =>
+	valores.filter((v) => v.faixa === faixa && f(v)).reduce((s, v) => s + v.casos, 0);
+const porFaixa = faixas.map((faixa) => ({
+	faixa,
+	f: soma(faixa, (v) => v.sexo === 'F'),
+	m: soma(faixa, (v) => v.sexo === 'M'),
+	todos: soma(faixa, () => true),
+}));
+const ignorado = valores.filter((v) => v.sexo === 'I').reduce((s, v) => s + v.casos, 0);
+const pct = (n: number) => (total ? `${((n / total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '—');
+
+const dados = JSON.stringify({ comSexo, rotuloCasos, total, faixas: porFaixa.map((p) => [p.faixa, p.f, p.m, p.todos]) }).replace(
+	/</g,
+	'\\u003c',
+);
+const colunas = comSexo
+	? [
+			{ chave: 'faixa', rotulo: 'Faixa etária' },
+			{ chave: 'f', rotulo: 'Mulheres', numerica: true },
+			{ chave: 'fp', rotulo: '% mulheres', numerica: true },
+			{ chave: 'm', rotulo: 'Homens', numerica: true },
+			{ chave: 'mp', rotulo: '% homens', numerica: true },
+		]
+	: [
+			{ chave: 'faixa', rotulo: 'Faixa etária' },
+			{ chave: 'todos', rotulo: rotuloCasos, numerica: true },
+			{ chave: 'tp', rotulo: '% do total', numerica: true },
+		];
+const linhas = porFaixa.map((p) => ({
+	faixa: p.faixa,
+	f: formatarInteiro(p.f),
+	fp: pct(p.f),
+	m: formatarInteiro(p.m),
+	mp: pct(p.m),
+	todos: formatarInteiro(p.todos),
+	tp: pct(p.todos),
+}));
+---
+
+<figure class="ds-card ds-figure" data-grafico="piramide">
+	<div class="ds-figure__header">
+		<div>
+			<h2 class="ds-figure__title">{titulo}</h2>
+			{subtitulo && <p class="ds-figure__subtitle">{subtitulo}</p>}
+		</div>
+		{
+			comSexo && (
+				<ul class="ds-legend">
+					<li class="ds-legend__item">
+						<span class="ds-legend__swatch" style="--swatch: var(--viz-cat-1)" />
+						Mulheres
+					</li>
+					<li class="ds-legend__item">
+						<span class="ds-legend__swatch" style="--swatch: var(--viz-cat-2)" />
+						Homens
+					</li>
+				</ul>
+			)
+		}
+	</div>
+	{
+		!comSexo && (
+			<p class="ds-callout" role="note">
+				A fonte deste país não publica o sexo dos casos: as barras mostram só a faixa etária.
+			</p>
+		)
+	}
+	<div class="ds-figure__plot" style={`--plot-height: ${faixas.length * 30 + 48}px`} role="img" aria-label={`${titulo}: ${faixas.length} faixas etárias; valores na tabela.`}></div>
+	<div class="ds-figure__fallback">
+		<DataTable colunas={colunas} linhas={linhas} legenda={titulo} compacta />
+	</div>
+	<figcaption class="ds-figure__caption">
+		{comSexo && ignorado > 0 && <span>{formatarInteiro(ignorado)} casos sem sexo informado ficam fora das barras.</span>}
+		<span>Percentuais sobre o total de {formatarInteiro(total)} {rotuloCasos.toLowerCase()} no ano.</span>
+		{fonte && <span>{fonte}</span>}
+	</figcaption>
+	<script is:inline type="application/json" data-piramide set:html={dados} />
+</figure>
+
+<script>
+	import { BarChart } from 'echarts/charts';
+	import { GridComponent, TooltipComponent } from 'echarts/components';
+	import * as echarts from 'echarts/core';
+	import { SVGRenderer } from 'echarts/renderers';
+
+	import { fmt } from '../scripts/ds/ds.js';
+	import { mountChart, tooltipHTML } from '../scripts/ds/echarts-theme.js';
+
+	echarts.use([BarChart, GridComponent, TooltipComponent, SVGRenderer]);
+
+	type Dados = { comSexo: boolean; rotuloCasos: string; total: number; faixas: [string, number, number, number][] };
+
+	for (const figura of document.querySelectorAll<HTMLElement>('figure[data-grafico="piramide"]')) {
+		const json = figura.querySelector('script[data-piramide]')?.textContent;
+		const plot = figura.querySelector<HTMLElement>('.ds-figure__plot');
+		if (!json || !plot) continue;
+		const d: Dados = JSON.parse(json);
+		if (!d.faixas.length) continue;
+		const pct = (n: number) => (d.total ? `${((n / d.total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '—');
+		const max = Math.max(1, ...d.faixas.flatMap(([, f, m, t]) => (d.comSexo ? [f, m] : [t])));
+
+		mountChart(echarts, plot, (v: { categorical: string[]; surface: string }) => {
+			const barra = { barGap: '-100%', barMaxWidth: 22, itemStyle: { borderColor: v.surface, borderWidth: 1 } };
+			const tooltip = {
+				trigger: 'axis',
+				axisPointer: { type: 'shadow' },
+				formatter: (ps: { dataIndex: number }[]) => {
+					const [faixa, f, m, t] = d.faixas[ps[0].dataIndex];
+					const linhas = d.comSexo
+						? [
+								{ label: 'Mulheres', value: `${fmt.int(f)} (${pct(f)})`, color: v.categorical[0] },
+								{ label: 'Homens', value: `${fmt.int(m)} (${pct(m)})`, color: v.categorical[1] },
+							]
+						: [{ label: d.rotuloCasos, value: `${fmt.int(t)} (${pct(t)})`, color: v.categorical[0] }];
+					return tooltipHTML(`Faixa ${faixa}`, linhas);
+				},
+			};
+			const yAxis = { type: 'category', data: d.faixas.map(([f]) => f), axisLine: { show: false } };
+			if (!d.comSexo) {
+				return {
+					grid: { left: 8, right: 16, top: 8, bottom: 24, containLabel: true },
+					tooltip,
+					xAxis: { type: 'value', axisLabel: { formatter: (n: number) => fmt.compact(n) } },
+					yAxis,
+					series: [{ type: 'bar', data: d.faixas.map(([, , , t]) => t), color: v.categorical[0], ...barra, itemStyle: { ...barra.itemStyle, borderRadius: [0, 4, 4, 0] } }],
+				};
+			}
+			return {
+				grid: { left: 8, right: 16, top: 8, bottom: 24, containLabel: true },
+				tooltip,
+				// mulheres à esquerda (valores negativos), homens à direita; o eixo mostra o valor absoluto
+				xAxis: { type: 'value', min: -max, max, axisLabel: { formatter: (n: number) => fmt.compact(Math.abs(n)) } },
+				yAxis,
+				series: [
+					{ name: 'Mulheres', type: 'bar', data: d.faixas.map(([, f]) => -f), color: v.categorical[0], ...barra, itemStyle: { ...barra.itemStyle, borderRadius: [4, 0, 0, 4] } },
+					{ name: 'Homens', type: 'bar', data: d.faixas.map(([, , m]) => m), color: v.categorical[1], ...barra, itemStyle: { ...barra.itemStyle, borderRadius: [0, 4, 4, 0] } },
+				],
+			};
+		});
+	}
+</script>

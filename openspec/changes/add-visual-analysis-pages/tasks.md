@@ -13,11 +13,11 @@
 
 ## 3. Funções de análise e componentes
 
-- [ ] 3.1 `lib/canal.ts`: quartis por semana (até 10 anos completos anteriores, semana 53 com referência reduzida), zonas e o mínimo de 5 anos; `lib/sazonalidade.ts`: semana do pico e ordem das regiões; `lib/ranking.ts`: ranking anual. Verificar com testes do vitest dos casos das specs (referência 2016–2025 para 2026, semana 53, histórico curto, empate de pico).
-- [ ] 3.2 `HeatmapChart` e `RidgelineChart` sobre o ECharts e o `mountChart` do tema, com a tabela equivalente e rolagem só dentro do cartão no celular. Verificar com testes de componente (tabela com os mesmos números, rótulos, ordem das linhas).
-- [ ] 3.3 `EndemicChannelChart` (quatro zonas, ponto da semana mais recente, zona em texto). Verificar com teste de componente (zonas e texto "acima do esperado").
-- [ ] 3.4 `FunnelChart` e `PyramidChart` (com e sem sexo). Verificar com testes de componente (proporções sobre a etapa anterior, pirâmide sem sexo com o aviso).
-- [ ] 3.5 `TimelineMap` (escala do ano, formulário GET com a semana, reprodução e pausa com JavaScript, sem transição com `prefers-reduced-motion`) e `BarRaceChart` (ranking ano a ano com a tabela de cada ano). Verificar com testes de componente (formulário funcionando sem script, escala igual em todas as semanas) e um teste de lógica da reprodução.
+- [x] 3.1 `lib/canal.ts`: quartis por semana (até 10 anos completos anteriores, semana 53 com referência reduzida), zonas e o mínimo de 5 anos; `lib/sazonalidade.ts`: semana do pico e ordem das regiões; `lib/ranking.ts`: ranking anual. Verificar com testes do vitest dos casos das specs (referência 2016–2025 para 2026, semana 53, histórico curto, empate de pico).
+- [x] 3.2 `HeatmapChart` e `RidgelineChart` sobre o ECharts e o `mountChart` do tema, com a tabela equivalente e rolagem só dentro do cartão no celular. Verificar com testes de componente (tabela com os mesmos números, rótulos, ordem das linhas).
+- [x] 3.3 `EndemicChannelChart` (quatro zonas, ponto da semana mais recente, zona em texto). Verificar com teste de componente (zonas e texto "acima do esperado").
+- [x] 3.4 `FunnelChart` e `PyramidChart` (com e sem sexo). Verificar com testes de componente (proporções sobre a etapa anterior, pirâmide sem sexo com o aviso).
+- [x] 3.5 `TimelineMap` (escala do ano, formulário GET com a semana, reprodução e pausa com JavaScript, sem transição com `prefers-reduced-motion`) e `BarRaceChart` (ranking ano a ano com a tabela de cada ano). Verificar com testes de componente (formulário funcionando sem script, escala igual em todas as semanas) e um teste de lógica da reprodução.
 
 ## 4. Páginas
 

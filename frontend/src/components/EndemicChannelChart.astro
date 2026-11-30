@@ -1,0 +1,195 @@
+---
+// Canal endêmico: a incidência semanal do ano exibido sobre as quatro zonas dos quartis dos anos de
+// referência (êxito < Q1 ≤ segurança ≤ Q2 < alerta ≤ Q3 < epidemia). A zona da semana mais recente
+// vai em texto, as zonas têm rótulo na legenda (nunca só cor) e a tabela traz semana a semana.
+import { ROTULO_ZONA, TEXTO_ZONA, type Canal, type Zona } from '../lib/canal';
+import { formatarTaxa } from '../lib/format';
+import DataTable from './DataTable.astro';
+
+interface Props {
+	titulo: string;
+	subtitulo?: string;
+	canal: Canal;
+	/** Nome do lugar (país ou região) no texto da semana mais recente. */
+	local: string;
+	fonte?: string;
+}
+const { titulo, subtitulo, canal, local, fonte } = Astro.props;
+
+// zonas → cores de status do design system (com rótulo sempre visível)
+const COR: Record<Zona, string> = {
+	exito: 'var(--status-good)',
+	seguranca: 'var(--status-none)',
+	alerta: 'var(--status-warning)',
+	epidemia: 'var(--status-critical)',
+};
+const NIVEL: Record<Zona, string> = { exito: 'green', seguranca: 'insufficient_history', alerta: 'yellow', epidemia: 'red' };
+
+const ultima = canal.ultima;
+const periodo = canal.anosReferencia.length
+	? `${canal.anosReferencia[0]}–${canal.anosReferencia.at(-1)}`
+	: 'sem anos anteriores';
+const dados = JSON.stringify({
+	ano: canal.ano,
+	pontos: canal.pontos.map((p) => [p.semana, p.q1, p.q2, p.q3, p.valor]),
+	ultima: ultima?.semana ?? null,
+}).replace(/</g, '\\u003c');
+
+const linhas = canal.pontos
+	.filter((p) => p.valor !== null)
+	.map((p) => ({
+		semana: p.referenciaReduzida ? `SE ${p.semana} (ref. ${p.nRef} anos)` : `SE ${p.semana}`,
+		valor: formatarTaxa(p.valor ?? 0),
+		q1: formatarTaxa(p.q1),
+		q2: formatarTaxa(p.q2),
+		q3: formatarTaxa(p.q3),
+		zona: p.zona ? { texto: ROTULO_ZONA[p.zona], nivel: NIVEL[p.zona], rotuloNivel: ROTULO_ZONA[p.zona] } : '—',
+	}));
+---
+
+<figure class="ds-card ds-figure" data-grafico="canal">
+	<div class="ds-figure__header">
+		<div>
+			<h2 class="ds-figure__title">{titulo}</h2>
+			{subtitulo && <p class="ds-figure__subtitle">{subtitulo}</p>}
+		</div>
+		<ul class="ds-legend">
+			<li class="ds-legend__item"><span class="ds-legend__swatch ds-legend__swatch--line" style="--swatch: var(--viz-ink-1)"></span>{canal.ano}</li>
+			{
+				(['exito', 'seguranca', 'alerta', 'epidemia'] as const).map((z) => (
+					<li class="ds-legend__item">
+						<span class="ds-legend__swatch" style={`--swatch: ${COR[z]}`} />
+						{ROTULO_ZONA[z]}
+					</li>
+				))
+			}
+		</ul>
+	</div>
+	{
+		ultima?.zona && (
+			<p class="resumo" data-zona={ultima.zona}>
+				Na SE {ultima.semana}/{canal.ano}, {local} está <strong>{TEXTO_ZONA[ultima.zona]}</strong> ({formatarTaxa(ultima.valor ?? 0)} por
+				100 mil; 3º quartil da semana: {formatarTaxa(ultima.q3)}).
+			</p>
+		)
+	}
+	{
+		canal.insuficiente && (
+			<p class="ds-callout ds-callout--warning" role="status">
+				Histórico curto: só {canal.anosComCasos} {canal.anosComCasos === 1 ? 'ano' : 'anos'} de referência com casos (mínimo de 5). As faixas
+				são pouco confiáveis.
+			</p>
+		)
+	}
+	<div class="ds-figure__plot" role="img" aria-label={`${titulo}: ${linhas.length} semanas de ${canal.ano} sobre as faixas de ${periodo}; valores na tabela.`}></div>
+	<div class="ds-figure__fallback">
+		<DataTable
+			colunas={[
+				{ chave: 'semana', rotulo: 'Semana' },
+				{ chave: 'valor', rotulo: `Incidência ${canal.ano}`, numerica: true },
+				{ chave: 'q1', rotulo: '1º quartil', numerica: true },
+				{ chave: 'q2', rotulo: 'Mediana', numerica: true },
+				{ chave: 'q3', rotulo: '3º quartil', numerica: true },
+				{ chave: 'zona', rotulo: 'Zona' },
+			]}
+			linhas={linhas}
+			legenda={`${titulo} (incidência por 100 mil)`}
+			compacta
+			rolagem
+		/>
+	</div>
+	<figcaption class="ds-figure__caption">
+		<span>Faixas: quartis da incidência da mesma semana em {periodo} ({canal.anosReferencia.length} anos de referência).</span>
+		{fonte && <span>{fonte}</span>}
+	</figcaption>
+	<script is:inline type="application/json" data-canal set:html={dados} />
+</figure>
+
+<style>
+	.resumo {
+		margin: 0;
+		color: var(--text-2);
+	}
+</style>
+
+<script>
+	import { LineChart } from 'echarts/charts';
+	import { GridComponent, MarkPointComponent, TooltipComponent } from 'echarts/components';
+	import * as echarts from 'echarts/core';
+	import { SVGRenderer } from 'echarts/renderers';
+
+	import { fmt, token } from '../scripts/ds/ds.js';
+	import { mountChart, tooltipHTML } from '../scripts/ds/echarts-theme.js';
+
+	echarts.use([LineChart, GridComponent, TooltipComponent, MarkPointComponent, SVGRenderer]);
+
+	type Dados = { ano: number; pontos: [number, number, number, number, number | null][]; ultima: number | null };
+
+	for (const figura of document.querySelectorAll<HTMLElement>('figure[data-grafico="canal"]')) {
+		const json = figura.querySelector('script[data-canal]')?.textContent;
+		const plot = figura.querySelector<HTMLElement>('.ds-figure__plot');
+		if (!json || !plot) continue;
+		const d: Dados = JSON.parse(json);
+		if (!d.pontos.length) continue;
+		const topo = Math.max(1, ...d.pontos.map(([, , , q3, v]) => Math.max(q3, v ?? 0))) * 1.15;
+		const semanas = d.pontos.map(([s]) => String(s));
+
+		mountChart(echarts, plot, (v: { ink1: string; surface: string; status: Record<string, string> }) => {
+			const zona = (nome: string, cor: string, dados: number[]) => ({
+				name: nome,
+				type: 'line',
+				stack: 'zonas',
+				symbol: 'none',
+				silent: true,
+				lineStyle: { width: 0 },
+				areaStyle: { color: cor, opacity: 0.22 },
+				data: dados,
+			});
+			return {
+				grid: { left: 8, right: 16, top: 16, bottom: 24, containLabel: true },
+				tooltip: {
+					trigger: 'axis',
+					formatter: (ps: { dataIndex: number }[]) => {
+						const [s, q1, q2, q3, valor] = d.pontos[ps[0].dataIndex];
+						return tooltipHTML(`SE ${s}/${d.ano}`, [
+							{ label: `Incidência ${d.ano}`, value: valor === null ? '—' : fmt.dec(valor), color: v.ink1, line: true },
+							{ label: '3º quartil', value: fmt.dec(q3), color: v.status.red },
+							{ label: 'Mediana', value: fmt.dec(q2), color: v.status.yellow },
+							{ label: '1º quartil', value: fmt.dec(q1), color: v.status.green },
+						]);
+					},
+				},
+				xAxis: { type: 'category', data: semanas, boundaryGap: false, axisLabel: { interval: 3 } },
+				yAxis: { type: 'value', max: topo, axisLabel: { formatter: (n: number) => fmt.compact(n) } },
+				series: [
+					zona('Êxito', v.status.green, d.pontos.map(([, q1]) => q1)),
+					zona('Segurança', token('--status-none') || v.status.insufficient_history, d.pontos.map(([, q1, q2]) => q2 - q1)),
+					zona('Alerta', v.status.yellow, d.pontos.map(([, , q2, q3]) => q3 - q2)),
+					zona('Epidemia', v.status.red, d.pontos.map(([, , , q3]) => topo - q3)),
+					{
+						name: String(d.ano),
+						type: 'line',
+						data: d.pontos.map(([, , , , valor]) => valor),
+						lineStyle: { color: v.ink1, width: 2 },
+						itemStyle: { color: v.ink1, borderColor: v.surface, borderWidth: 2 },
+						symbol: 'circle',
+						symbolSize: 8,
+						showSymbol: false,
+						// a semana mais recente com dados fica marcada
+						markPoint:
+							d.ultima === null
+								? undefined
+								: {
+										symbol: 'circle',
+										symbolSize: 10,
+										itemStyle: { color: v.ink1, borderColor: v.surface, borderWidth: 2 },
+										label: { show: false },
+										data: [{ coord: [String(d.ultima), d.pontos[d.ultima - 1][4]] }],
+									},
+						z: 10,
+					},
+				],
+			};
+		});
+	}
+</script>

@@ -1,0 +1,167 @@
+---
+// Cristas por temporada: uma curva de casos por semana epidemiológica para cada ano, empilhadas com o
+// mesmo eixo de semanas e a mesma escala, o ano escolhido em destaque. No servidor: figura e a tabela
+// (ano, semana do pico, casos no pico, total). No navegador: ECharts (linhas com área sobre uma base
+// transparente empilhada, para cada área começar na linha de base do seu ano).
+import { formatarInteiro } from '../lib/format';
+import DataTable from './DataTable.astro';
+
+export interface Temporada {
+	ano: number;
+	/** [semana, casos] */
+	semanas: readonly (readonly [number, number])[];
+}
+
+interface Props {
+	titulo: string;
+	subtitulo?: string;
+	temporadas: readonly Temporada[];
+	destaque: number;
+	rotuloCasos: string;
+	fonte?: string;
+}
+const { titulo, subtitulo, temporadas, destaque, rotuloCasos, fonte } = Astro.props;
+
+const ordenadas = [...temporadas].sort((a, b) => a.ano - b.ano);
+const dados = JSON.stringify({
+	rotuloCasos,
+	destaque,
+	temporadas: ordenadas.map((t) => ({ ano: t.ano, semanas: t.semanas })),
+}).replace(/</g, '\\u003c');
+
+const linhas = [...ordenadas].reverse().map((t) => {
+	const pico = t.semanas.reduce<readonly [number, number] | null>((m, s) => (!m || s[1] > m[1] ? s : m), null);
+	return {
+		ano: t.ano === destaque ? `${t.ano} (destaque)` : String(t.ano),
+		pico: pico && pico[1] > 0 ? `SE ${pico[0]}` : '—',
+		casosPico: formatarInteiro(pico?.[1] ?? 0),
+		total: formatarInteiro(t.semanas.reduce((s, [, n]) => s + n, 0)),
+	};
+});
+---
+
+<figure class="ds-card ds-figure" data-grafico="cristas">
+	<div class="ds-figure__header">
+		<div>
+			<h2 class="ds-figure__title">{titulo}</h2>
+			{subtitulo && <p class="ds-figure__subtitle">{subtitulo}</p>}
+		</div>
+		<ul class="ds-legend">
+			<li class="ds-legend__item"><span class="ds-legend__swatch" style="--swatch: var(--viz-cat-1)"></span>{destaque}</li>
+			<li class="ds-legend__item"><span class="ds-legend__swatch" style="--swatch: var(--viz-other)"></span>Outros anos</li>
+		</ul>
+	</div>
+	<div
+		class="ds-figure__plot"
+		style={`--plot-height: ${Math.max(280, ordenadas.length * 22 + 80)}px`}
+		role="img"
+		aria-label={`${titulo}: ${ordenadas.length} temporadas, ${destaque} em destaque; valores na tabela.`}
+	>
+	</div>
+	<div class="ds-figure__fallback">
+		<DataTable
+			colunas={[
+				{ chave: 'ano', rotulo: 'Ano epidemiológico' },
+				{ chave: 'pico', rotulo: 'Semana do pico' },
+				{ chave: 'casosPico', rotulo: `${rotuloCasos} no pico`, numerica: true },
+				{ chave: 'total', rotulo: `${rotuloCasos} no ano`, numerica: true },
+			]}
+			linhas={linhas}
+			legenda={titulo}
+			compacta
+			rolagem
+		/>
+	</div>
+	{fonte && <figcaption class="ds-figure__caption"><span>{fonte}</span></figcaption>}
+	<script is:inline type="application/json" data-cristas set:html={dados} />
+</figure>
+
+<script>
+	import { LineChart } from 'echarts/charts';
+	import { GridComponent, TooltipComponent } from 'echarts/components';
+	import * as echarts from 'echarts/core';
+	import { SVGRenderer } from 'echarts/renderers';
+
+	import { fmt } from '../scripts/ds/ds.js';
+	import { mountChart, tooltipHTML } from '../scripts/ds/echarts-theme.js';
+
+	echarts.use([LineChart, GridComponent, TooltipComponent, SVGRenderer]);
+
+	type Dados = { rotuloCasos: string; destaque: number; temporadas: { ano: number; semanas: [number, number][] }[] };
+	// cada crista pode subir até 1,6 faixa acima da sua base (sobreposição das cristas)
+	const ALTURA = 1.6;
+
+	for (const figura of document.querySelectorAll<HTMLElement>('figure[data-grafico="cristas"]')) {
+		const json = figura.querySelector('script[data-cristas]')?.textContent;
+		const plot = figura.querySelector<HTMLElement>('.ds-figure__plot');
+		if (!json || !plot) continue;
+		const d: Dados = JSON.parse(json);
+		if (!d.temporadas.length) continue;
+		const n = d.temporadas.length;
+		const max = Math.max(1, ...d.temporadas.flatMap((t) => t.semanas.map(([, c]) => c)));
+		// o ano mais antigo em cima: base = n - 1 - i
+		const base = (i: number) => n - 1 - i;
+		const anoDaBase = new Map(d.temporadas.map((t, i) => [base(i), t.ano]));
+		const casos = new Map(d.temporadas.map((t) => [t.ano, new Map(t.semanas)]));
+
+		mountChart(echarts, plot, (v: { categorical: string[]; other: string; surface: string; muted: string }) => ({
+			grid: { left: 8, right: 16, top: 16, bottom: 24, containLabel: true },
+			tooltip: {
+				trigger: 'axis',
+				formatter: (ps: { axisValue: string }[]) => {
+					const semana = Number(ps[0].axisValue);
+					const linhas = d.temporadas
+						.map((t) => ({ ano: t.ano, valor: casos.get(t.ano)?.get(semana) ?? 0 }))
+						.sort((a, b) => (a.ano === d.destaque ? -1 : b.ano === d.destaque ? 1 : b.valor - a.valor))
+						.slice(0, 5);
+					return tooltipHTML(
+						`SE ${semana} · ${d.rotuloCasos}`,
+						linhas.map((l) => ({
+							label: String(l.ano),
+							value: fmt.int(l.valor),
+							color: l.ano === d.destaque ? v.categorical[0] : v.other,
+							line: true,
+						})),
+					);
+				},
+			},
+			xAxis: { type: 'category', data: Array.from({ length: 53 }, (_, i) => String(i + 1)), boundaryGap: false, axisLabel: { interval: 3 } },
+			yAxis: {
+				type: 'value',
+				min: 0,
+				max: n - 1 + ALTURA,
+				interval: 1,
+				splitLine: { show: false },
+				axisLabel: { formatter: (b: number) => String(anoDaBase.get(b) ?? ''), fontSize: 10 },
+			},
+			series: d.temporadas.flatMap((t, i) => {
+				const destaque = t.ano === d.destaque;
+				const cor = destaque ? v.categorical[0] : v.other;
+				const pilha = `t${t.ano}`;
+				const semanas = new Map(t.semanas);
+				return [
+					{
+						type: 'line',
+						stack: pilha,
+						silent: true,
+						symbol: 'none',
+						lineStyle: { opacity: 0 },
+						data: Array.from({ length: 53 }, () => base(i)),
+						z: i * 2,
+					},
+					{
+						name: String(t.ano),
+						type: 'line',
+						stack: pilha,
+						symbol: 'none',
+						data: Array.from({ length: 53 }, (_, s) => ((semanas.get(s + 1) ?? 0) / max) * ALTURA),
+						lineStyle: { color: cor, width: destaque ? 2 : 1 },
+						// a área da crista cobre as de trás com a cor da superfície; a do destaque leva a cor dele
+						areaStyle: { color: destaque ? cor : v.surface, opacity: destaque ? 0.35 : 1 },
+						z: i * 2 + 1 + (destaque ? n * 2 : 0),
+					},
+				];
+			}),
+		}));
+	}
+</script>

@@ -1,0 +1,152 @@
+---
+// Mapa de calor região × semana epidemiológica (incidência semanal em 6 faixas fixas). No servidor:
+// figura, legenda de faixas e a tabela equivalente (uma linha por região, uma coluna por semana).
+// No navegador: ECharts. No celular o gráfico rola só dentro do cartão (largura mínima).
+import { FAIXAS_SEMANAIS } from '../lib/classes';
+import { formatarTaxa } from '../lib/format';
+import DataTable from './DataTable.astro';
+
+export interface Celula {
+	uf: string;
+	semana: number;
+	incidencia: number;
+	casos: number;
+}
+
+interface Props {
+	titulo: string;
+	subtitulo?: string;
+	/** Regiões na ordem das linhas, de cima para baixo. */
+	regioes: readonly { uf: string; nome: string }[];
+	celulas: readonly Celula[];
+	rotuloCasos: string;
+	rotuloRegiao: string;
+	fonte?: string;
+}
+const { titulo, subtitulo, regioes, celulas, rotuloCasos, rotuloRegiao, fonte } = Astro.props;
+
+const semanas = [...new Set(celulas.map((c) => c.semana))].sort((a, b) => a - b);
+const porChave = new Map(celulas.map((c) => [`${c.uf}|${c.semana}`, c]));
+
+const dados = JSON.stringify({
+	rotuloCasos,
+	faixas: FAIXAS_SEMANAIS.map((f) => ({ min: f.min, max: f.max, classe: f.classe })),
+	regioes: regioes.map((r) => r.nome),
+	semanas,
+	// [índice da semana, índice da região, incidência, casos]
+	celulas: celulas.map((c) => [semanas.indexOf(c.semana), regioes.findIndex((r) => r.uf === c.uf), c.incidencia, c.casos]),
+}).replace(/</g, '\\u003c');
+
+const colunas = [{ chave: 'regiao', rotulo: rotuloRegiao }, ...semanas.map((s) => ({ chave: `s${s}`, rotulo: `SE ${s}`, numerica: true }))];
+const linhas = regioes.map((r) => ({
+	regiao: r.nome,
+	...Object.fromEntries(semanas.map((s) => [`s${s}`, formatarTaxa(porChave.get(`${r.uf}|${s}`)?.incidencia ?? 0)])),
+}));
+---
+
+<figure class="ds-card ds-figure heatmap" data-grafico="heatmap">
+	<div class="ds-figure__header">
+		<div>
+			<h2 class="ds-figure__title">{titulo}</h2>
+			{subtitulo && <p class="ds-figure__subtitle">{subtitulo}</p>}
+		</div>
+	</div>
+	<div class="rolagem">
+		<div
+			class="ds-figure__plot"
+			style={`--plot-height: ${Math.max(240, regioes.length * 18 + 56)}px`}
+			role="img"
+			aria-label={`${titulo}: ${regioes.length} regiões × ${semanas.length} semanas; valores na tabela.`}
+		>
+		</div>
+	</div>
+	<div class="ds-legend-scale">
+		<span class="ds-label-sm">{rotuloCasos} por 100 mil habitantes, por semana</span>
+		<div class="ds-legend-scale__bar ds-legend-scale__bar--steps">
+			{FAIXAS_SEMANAIS.map((f) => <span style={`--swatch: var(--viz-map-${f.classe})`} title={f.rotulo} />)}
+		</div>
+		<div class="ds-legend-scale__ticks">{FAIXAS_SEMANAIS.map((f) => <span>{f.max === null ? `${f.min}+` : f.min}</span>)}</div>
+	</div>
+	<div class="ds-figure__fallback">
+		<DataTable colunas={colunas} linhas={linhas} legenda={`${titulo} (incidência por 100 mil)`} compacta rolagem primeiraFixa />
+	</div>
+	{fonte && <figcaption class="ds-figure__caption"><span>{fonte}</span></figcaption>}
+	<script is:inline type="application/json" data-heatmap set:html={dados} />
+</figure>
+
+<style>
+	/* no celular, 53 semanas não cabem: o gráfico rola só aqui dentro, nunca a página */
+	.rolagem {
+		overflow-x: auto;
+		max-width: 100%;
+	}
+	.rolagem .ds-figure__plot {
+		min-width: 640px;
+	}
+</style>
+
+<script>
+	import { HeatmapChart } from 'echarts/charts';
+	import { GridComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
+	import * as echarts from 'echarts/core';
+	import { SVGRenderer } from 'echarts/renderers';
+
+	import { fmt } from '../scripts/ds/ds.js';
+	import { mountChart, tooltipHTML } from '../scripts/ds/echarts-theme.js';
+
+	echarts.use([HeatmapChart, GridComponent, TooltipComponent, VisualMapComponent, SVGRenderer]);
+
+	type Dados = {
+		rotuloCasos: string;
+		faixas: { min: number; max: number | null; classe: number }[];
+		regioes: string[];
+		semanas: number[];
+		celulas: [number, number, number, number][];
+	};
+
+	for (const figura of document.querySelectorAll<HTMLElement>('figure[data-grafico="heatmap"]')) {
+		const json = figura.querySelector('script[data-heatmap]')?.textContent;
+		const plot = figura.querySelector<HTMLElement>('.ds-figure__plot');
+		if (!json || !plot) continue;
+		const d: Dados = JSON.parse(json);
+		if (!d.celulas.length) continue;
+
+		mountChart(echarts, plot, (v: { mapClasses: string[]; surface: string; muted: string }) => ({
+			grid: { left: 8, right: 8, top: 8, bottom: 24, containLabel: true },
+			tooltip: {
+				trigger: 'item',
+				formatter: (p: { value: [number, number, number, number]; color: string }) => {
+					const [s, r, inc, casos] = p.value;
+					return tooltipHTML(`${d.regioes[r]} · SE ${d.semanas[s]}`, [
+						{ label: 'Incidência /100 mil', value: fmt.dec(inc), color: p.color },
+						{ label: d.rotuloCasos, value: fmt.int(casos), color: p.color },
+					]);
+				},
+			},
+			xAxis: {
+				type: 'category',
+				data: d.semanas.map(String),
+				splitLine: { show: false },
+				axisLabel: { interval: 3, color: v.muted },
+			},
+			// primeira região em cima
+			yAxis: { type: 'category', data: d.regioes, inverse: true, splitLine: { show: false }, axisLabel: { fontSize: 10 } },
+			visualMap: {
+				type: 'piecewise',
+				show: false,
+				dimension: 2,
+				pieces: d.faixas.map((f) => ({ gte: f.min, ...(f.max === null ? {} : { lt: f.max }), color: v.mapClasses[f.classe - 1] })),
+			},
+			series: [
+				{
+					type: 'heatmap',
+					data: d.celulas,
+					// 1px de superfície entre as células
+					itemStyle: { borderColor: v.surface, borderWidth: 1 },
+					emphasis: { itemStyle: { borderColor: v.muted, borderWidth: 1.5 } },
+					progressive: 0,
+				},
+			],
+		}));
+	}
+</script>
