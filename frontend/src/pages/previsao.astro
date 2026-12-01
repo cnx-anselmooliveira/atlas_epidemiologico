@@ -9,9 +9,11 @@ import ForecastChart from '../components/ForecastChart.astro';
 import Icon from '../components/Icon.astro';
 import MetricGrid from '../components/MetricGrid.astro';
 import ModelComparison from '../components/ModelComparison.astro';
+import CountrySwitcher from '../components/CountrySwitcher.astro';
 import ModelSwitcher from '../components/ModelSwitcher.astro';
 import PageHeader from '../components/PageHeader.astro';
 import SourceNote from '../components/SourceNote.astro';
+import { PAIS_PADRAO, paisDaUrl } from '../data/paises';
 import { nomeDaUf } from '../data/ufs';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { parseUf } from '../lib/filtros';
@@ -35,7 +37,12 @@ const filtroUf = parseUf(buscar.get('uf'));
 const ufConsulta = filtroUf.uf ?? 'BR';
 const local = filtroUf.uf ? nomeDaUf(filtroUf.uf) : 'Brasil';
 
+// país da URL: os modelos são treinados por país; sem previsões do país, a página avisa
+const pais = paisDaUrl(Astro.url);
+const semPrevisao = !pais.dados.previsao;
+
 const dados = await carregar(Astro, async () => {
+	if (semPrevisao) return { modelos: [], vazio: true as const };
 	const f = await forecast();
 	const modelos = await f.modelos();
 	if (!modelos.length) return { modelos, vazio: true as const };
@@ -72,7 +79,12 @@ const titulo = 'Previsão';
 		<Fragment slot="meta">
 			{vigente?.trained_at && <SourceNote fonte="MLflow" geradoEm={vigente.trained_at} />}
 		</Fragment>
-		<form slot="acoes" class="ds-cluster" method="get" aria-label="Local e horizonte" data-ds-autosubmit>
+		<div slot="acoes" class="ds-stack">
+			<CountrySwitcher atual={pais.codigo} url={Astro.url} />
+			{
+				!semPrevisao && (
+		<form class="ds-cluster" method="get" aria-label="Local e horizonte" data-ds-autosubmit>
+			{pais.codigo !== PAIS_PADRAO && <input type="hidden" name="pais" value={pais.codigo} />}
 			{modelo && <input type="hidden" name="modelo" value={modelo} />}
 			<label class="ds-field">
 				<span class="ds-field__label">Local</span>
@@ -93,6 +105,9 @@ const titulo = 'Previsão';
 			</label>
 			<button class="ds-btn ds-btn--primary ds-btn--sm" type="submit" data-ds-hide-when-enhanced>Aplicar</button>
 		</form>
+				)
+			}
+		</div>
 		{
 			filtroUf.invalida && (
 				<div class="ds-callout ds-callout--warning" role="status">
@@ -122,7 +137,15 @@ const titulo = 'Previsão';
 	<div class="ds-container ds-stack ds-stack--xl ds-main">
 		{dados === null && <BackendError />}
 		{
-			dados?.vazio && (
+			dados?.vazio && semPrevisao && (
+				<EmptyState
+					titulo={`Previsão ainda não disponível para ${pais.nome}`}
+					texto={`Os modelos do Atlas ainda não foram treinados com os dados de ${pais.nome}. A série histórica e o mapa do país já estão disponíveis.`}
+				/>
+			)
+		}
+		{
+			dados?.vazio && !semPrevisao && (
 				<>
 					<ModelSwitcher atual={null} exportados={[]} uf={filtroUf.uf} horizonte={horizonte.horizonte} />
 					<EmptyState

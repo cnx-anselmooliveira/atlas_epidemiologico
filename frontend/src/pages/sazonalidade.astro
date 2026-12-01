@@ -1,0 +1,108 @@
+---
+// Sazonalidade: mapa de calor região × semana de um ano (regiões pelo pico, quem chega primeiro em
+// cima) e as cristas por temporada do país ou de uma região. ?pais= (padrão br), ?ano= (padrão: o
+// último com dados), ?ordem=pico|nome, ?uf= (região das cristas).
+import AnaliseFiltros from '../components/AnaliseFiltros.astro';
+import BackendError from '../components/BackendError.astro';
+import CountrySwitcher from '../components/CountrySwitcher.astro';
+import EmptyState from '../components/EmptyState.astro';
+import HeatmapChart from '../components/HeatmapChart.astro';
+import Icon from '../components/Icon.astro';
+import PageHeader from '../components/PageHeader.astro';
+import RidgelineChart from '../components/RidgelineChart.astro';
+import SourceNote from '../components/SourceNote.astro';
+import { nomeDaRegiao, paisDaUrl } from '../data/paises';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { ordenarRegioes, type Ordem } from '../lib/sazonalidade';
+import { gold } from '../lib/server/gold';
+import { carregar } from '../lib/server/pagina';
+
+const pais = paisDaUrl(Astro.url);
+const { dados } = pais;
+const casosDe = (s: { probable_cases?: number; confirmed_cases?: number }) => s[dados.colunaCasos] ?? 0;
+const param = Astro.url.searchParams;
+const ordem: Ordem = param.get('ordem') === 'nome' ? 'nome' : 'pico';
+const ufPedida = param.get('uf');
+const uf = dados.regioes.some((r) => r.sigla === ufPedida) ? ufPedida : null;
+const local = uf ? nomeDaRegiao(pais, uf) : pais.nome;
+
+const carga = await carregar(Astro, async () => {
+	const g = (await gold()).pais(pais.codigo);
+	const serie = uf ? await g.serieRegiao(uf) : await g.serie();
+	const anos = [...new Set(serie.map((s) => s.epi_year))].sort((a, b) => a - b);
+	const pedido = Number(param.get('ano'));
+	const ano = anos.includes(pedido) ? pedido : (anos.at(-1) ?? new Date().getFullYear());
+	return { serie, anos, ano, regioes: anos.length ? await g.regioes(ano) : [] };
+});
+
+const ano = carga?.ano;
+const ordenadas = carga ? ordenarRegioes(carga.regioes.map((s) => ({ uf: s.uf!, epi_week: s.epi_week, incidence: s.incidence })), (u) => nomeDaRegiao(pais, u), ordem) : [];
+const celulas = (carga?.regioes ?? []).map((s) => ({ uf: s.uf!, semana: s.epi_week, incidencia: s.incidence, casos: casosDe(s) }));
+const temporadas = carga
+	? carga.anos.map((a) => ({ ano: a, semanas: carga.serie.filter((s) => s.epi_year === a).map((s) => [s.epi_week, casosDe(s)] as const) }))
+	: [];
+const primeiraOrdem = ordenadas[0];
+const ultimaOrdem = ordenadas.filter((r) => r.pico !== null).at(-1);
+const titulo = 'Sazonalidade';
+// "UF" é sigla (fica maiúscula); "Província" vira minúscula no meio da frase
+const regiaoMin = dados.rotuloRegiao === 'UF' ? 'UF' : dados.rotuloRegiao.toLowerCase();
+const rotuloCasos = dados.rotuloCasos[0].toUpperCase() + dados.rotuloCasos.slice(1);
+---
+
+<BaseLayout titulo={`${titulo} · ${pais.nome}`} descricao={`Quando a dengue chega a cada região de ${pais.nome} e como cada temporada se compara às outras.`}>
+	<PageHeader titulo={titulo} subtitulo={`Quando a dengue chega a cada ${regiaoMin} e como cada temporada se compara às outras — ${pais.nome}.`}>
+		<Fragment slot="meta">
+			{carga?.serie.at(-1) && <SourceNote geradoEm={carga.serie.at(-1)!.gold_generated_at} fonte={pais.codigo === 'br' ? 'SINAN' : 'SNVS'} />}
+		</Fragment>
+		<div slot="acoes" class="ds-stack">
+			<CountrySwitcher atual={pais.codigo} url={Astro.url} />
+			{
+				carga && (
+					<AnaliseFiltros
+						pais={pais}
+						regiao={{ valor: uf, rotulo: `${dados.rotuloRegiao} das cristas` }}
+						ano={{ valor: ano!, opcoes: carga.anos }}
+						ordem={{ valor: ordem, opcoes: [{ valor: 'pico', rotulo: 'Pela semana do pico' }, { valor: 'nome', rotulo: 'Pelo nome' }] }}
+						rotulo="Filtros da sazonalidade"
+					/>
+				)
+			}
+		</div>
+		<div class="ds-callout" role="note">
+			<Icon nome="info" />
+			<div>{dados.aviso}</div>
+		</div>
+	</PageHeader>
+
+	<div class="ds-container ds-stack ds-stack--xl ds-main">
+		{carga === null && <BackendError />}
+		{carga && carga.anos.length === 0 && <EmptyState texto={`Não há semanas com dados para ${local}.`} />}
+		{
+			carga && carga.anos.length > 0 && (
+				<>
+					<HeatmapChart
+						titulo={`Incidência por semana e ${regiaoMin} — ${ano}`}
+						subtitulo={
+							ordem === 'pico' && primeiraOrdem?.pico && ultimaOrdem?.pico
+								? `Ordenado pela semana do pico: ${primeiraOrdem.nome} chega primeiro (SE ${primeiraOrdem.pico}), ${ultimaOrdem.nome} por último (SE ${ultimaOrdem.pico}).`
+								: `Ordenado pelo nome da ${regiaoMin}.`
+						}
+						regioes={ordenadas.map((r) => ({ uf: r.uf, nome: r.nome }))}
+						celulas={celulas}
+						rotuloCasos={rotuloCasos}
+						rotuloRegiao={dados.rotuloRegiao}
+						fonte={`Fonte: ${dados.fonte}.`}
+					/>
+					<RidgelineChart
+						titulo={`Temporadas — ${local}`}
+						subtitulo={`${rotuloCasos} por semana epidemiológica em cada ano, na mesma escala; ${ano} em destaque.`}
+						temporadas={temporadas}
+						destaque={ano!}
+						rotuloCasos={rotuloCasos}
+						fonte={`Fonte: ${dados.fonte}.`}
+					/>
+				</>
+			)
+		}
+	</div>
+</BaseLayout>

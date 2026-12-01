@@ -1,28 +1,34 @@
 ---
-// Série histórica: casos prováveis por semana epidemiológica do Brasil ou de uma UF (?uf=SP).
+// Série histórica: casos por semana epidemiológica do país (?pais=, padrão br) ou de uma região
+// dele (?uf=SP). A coluna de casos e os textos seguem a fonte do país (data/paises.ts).
 import BackendError from '../components/BackendError.astro';
 import DataTable from '../components/DataTable.astro';
 import EmptyState from '../components/EmptyState.astro';
-import FilterForm from '../components/FilterForm.astro';
+import AnaliseFiltros from '../components/AnaliseFiltros.astro';
+import CountrySwitcher from '../components/CountrySwitcher.astro';
 import Icon from '../components/Icon.astro';
 import KpiCard from '../components/KpiCard.astro';
 import KpiStrip from '../components/KpiStrip.astro';
 import PageHeader from '../components/PageHeader.astro';
 import SourceNote from '../components/SourceNote.astro';
 import TimeSeriesChart from '../components/TimeSeriesChart.astro';
-import { nomeDaUf } from '../data/ufs';
+import { nomeDaRegiao, paisDaUrl } from '../data/paises';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { parseUf } from '../lib/filtros';
+import { parseRegiao } from '../lib/filtros';
 import { formatarInteiro, formatarSemana, formatarTaxa } from '../lib/format';
 import { comparacaoAnoAnterior, ordenar, totaisPorAno } from '../lib/series';
-import { gold } from '../lib/server/gold';
+import { comCasos, gold } from '../lib/server/gold';
 import { carregar } from '../lib/server/pagina';
 
-const filtro = parseUf(Astro.url.searchParams.get('uf'));
-const local = filtro.uf ? nomeDaUf(filtro.uf) : 'Brasil';
+const pais = paisDaUrl(Astro.url);
+const dp = pais.dados;
+const filtro = parseRegiao(Astro.url.searchParams.get('uf'), dp.regioes);
+const local = filtro.uf ? nomeDaRegiao(pais, filtro.uf) : pais.nome;
+const Casos = dp.rotuloCasos[0].toUpperCase() + dp.rotuloCasos.slice(1);
+const artigo = dp.rotuloRegiao === 'UF' ? 'A UF' : 'A província';
 const semanas = await carregar(Astro, async () => {
-	const g = await gold();
-	return ordenar(filtro.uf ? await g.serieUf(filtro.uf) : await g.serieBrasil());
+	const g = (await gold()).pais(pais.codigo);
+	return ordenar(comCasos(filtro.uf ? await g.serieRegiao(filtro.uf) : await g.serie(), dp.colunaCasos));
 });
 
 const totais = semanas ? totaisPorAno(semanas) : [];
@@ -52,19 +58,22 @@ const titulo = 'Série histórica';
 
 <BaseLayout
 	titulo={filtro.uf ? `${titulo} · ${local}` : titulo}
-	descricao={`Casos prováveis de dengue por semana epidemiológica desde 2000 — ${local}.`}
+	descricao={`${Casos} de dengue por semana epidemiológica — ${local}.`}
 >
-	<PageHeader titulo={titulo} subtitulo={`Casos prováveis de dengue por semana epidemiológica — ${local}.`}>
+	<PageHeader titulo={titulo} subtitulo={`${Casos} de dengue por semana epidemiológica — ${local}.`}>
 		<Fragment slot="meta">
-			{ultima && <SourceNote geradoEm={ultima.gold_generated_at} />}
+			{ultima && <SourceNote geradoEm={ultima.gold_generated_at} fonte={dp.selo} />}
 		</Fragment>
-		<FilterForm slot="acoes" uf={{ valor: filtro.uf }} rotulo="Local da série" />
+		<div slot="acoes" class="ds-stack">
+			<CountrySwitcher atual={pais.codigo} url={Astro.url} />
+			<AnaliseFiltros pais={pais} regiao={{ valor: filtro.uf, rotulo: 'Local' }} rotulo="Local da série" />
+		</div>
 		{
 			filtro.invalida && (
 				<div class="ds-callout ds-callout--warning" role="status">
 					<Icon nome="alert" />
 					<div>
-						A UF “{filtro.pedido}” não existe. Exibindo a série do <strong>Brasil</strong>.
+						{artigo} “{filtro.pedido}” não existe. Exibindo a série de <strong>{pais.nome}</strong>.
 					</div>
 				</div>
 			)
@@ -88,7 +97,7 @@ const titulo = 'Série histórica';
 						rotulo="Semana mais recente"
 						valor={formatarInteiro(ultima.probable_cases)}
 						variacao={{ pct: comparacao?.variacao ?? null, referencia: `vs. ${formatarSemana(ultima.epi_year - 1, ultima.epi_week)}` }}
-						ajuda="Casos prováveis da última semana epidemiológica com dados. Semanas recentes ainda recebem notificações."
+						ajuda={`${Casos} da última semana epidemiológica com dados. Semanas recentes ainda recebem notificações.`}
 					/>
 					{maiorAno && <KpiCard rotulo="Ano com mais casos" valor={String(maiorAno.ano)} nota={`${formatarInteiro(maiorAno.casos)} casos`} />}
 				</KpiStrip>
@@ -103,20 +112,20 @@ const titulo = 'Série histórica';
 			semanas && semanas.length > 0 && (
 				<>
 					<TimeSeriesChart
-						titulo={`Casos prováveis por semana — ${local}`}
+						titulo={`${Casos} por semana — ${local}`}
 						subtitulo={`${formatarSemana(semanas[0].epi_year, semanas[0].epi_week)} a ${formatarSemana(ultima!.epi_year, ultima!.epi_week)} · use o controle abaixo do gráfico para mudar o período`}
-						rotuloSerie="Casos prováveis"
+						rotuloSerie={Casos}
 						pontos={pontos}
 						tabela={{
 							colunas: [
 								{ chave: 'semana', rotulo: 'Semana' },
 								{ chave: 'inicio', rotulo: 'Início' },
-								{ chave: 'casos', rotulo: 'Casos prováveis', numerica: true },
+								{ chave: 'casos', rotulo: Casos, numerica: true },
 							],
 							linhas: recentes,
 							legenda: `12 semanas mais recentes — ${local}`,
 						}}
-						fonte="Fonte: SINAN/Ministério da Saúde. Casos prováveis = notificações não descartadas, pela semana de início dos sintomas."
+						fonte={dp.notaSerie}
 					/>
 					<div class="ds-callout">
 						<Icon nome="info" />
@@ -132,12 +141,12 @@ const titulo = 'Série histórica';
 						<DataTable
 							colunas={[
 								{ chave: 'ano', rotulo: 'Ano epidemiológico' },
-								{ chave: 'casos', rotulo: 'Casos prováveis', numerica: true },
+								{ chave: 'casos', rotulo: Casos, numerica: true },
 								{ chave: 'incidencia', rotulo: 'Incidência /100 mil', numerica: true },
 								{ chave: 'semanas', rotulo: 'Semanas', numerica: true },
 							]}
 							linhas={porAno}
-							legenda={`Casos prováveis por ano epidemiológico — ${local}`}
+							legenda={`${Casos} por ano epidemiológico — ${local}`}
 							compacta
 						/>
 					</section>

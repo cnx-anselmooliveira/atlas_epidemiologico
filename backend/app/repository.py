@@ -37,15 +37,19 @@ class GoldRepository:
         dataset: str,
         max_bytes_billed: int,
         forecast_dataset: str = "forecast",
+        silver_dataset: str = "silver",
     ):
         self.client = client
         self.project = project
         self.dataset = dataset
         self.forecast_dataset = forecast_dataset
+        self.silver_dataset = silver_dataset
         self.max_bytes_billed = max_bytes_billed
 
     def _ref(self, t: GoldTable) -> str:
-        dataset = self.forecast_dataset if t.origem == "forecast" else self.dataset
+        dataset = {"forecast": self.forecast_dataset, "silver": self.silver_dataset}.get(
+            t.origem, self.dataset
+        )
         return f"{self.project}.{dataset}.{t.table}"
 
     def montar_consulta(
@@ -72,6 +76,15 @@ class GoldRepository:
     def consultar(self, t: GoldTable, filtros: dict[str, Any], limit: int, offset: int) -> list[dict]:
         sql, params = self.montar_consulta(t, filtros, limit, offset)
         config = bigquery.QueryJobConfig(query_parameters=params, maximum_bytes_billed=self.max_bytes_billed)
+        return [dict(row.items()) for row in self.client.query(sql, job_config=config).result()]
+
+    def consultar_geo(self, t: GoldTable) -> list[dict]:
+        """Regiões de uma tabela de geometria: as colunas do registro e a fronteira em GeoJSON."""
+        sql = (
+            f"SELECT {', '.join(t.columns)}, ST_ASGEOJSON(geom) AS geojson "
+            f"FROM `{self._ref(t)}` ORDER BY {', '.join(t.order_by)}"
+        )
+        config = bigquery.QueryJobConfig(maximum_bytes_billed=self.max_bytes_billed)
         return [dict(row.items()) for row in self.client.query(sql, job_config=config).result()]
 
     def geracao(self, t: GoldTable) -> str:

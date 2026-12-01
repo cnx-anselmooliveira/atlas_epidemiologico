@@ -23,6 +23,12 @@ describe('registro de seções', () => {
 		}
 	});
 
+	it('quatro telas no grupo Análises, todas por país', () => {
+		const analises = SECOES.filter((s) => s.grupo === 'analises');
+		expect(analises.map((s) => s.id)).toEqual(['sazonalidade', 'canal-endemico', 'gravidade', 'evolucao']);
+		expect(analises.every((s) => s.porPais)).toBe(true);
+	});
+
 	it('ids e caminhos únicos', () => {
 		expect(new Set(SECOES.map((s) => s.id)).size).toBe(SECOES.length);
 		expect(new Set(SECOES.map((s) => s.href)).size).toBe(SECOES.length);

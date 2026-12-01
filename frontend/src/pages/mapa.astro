@@ -1,34 +1,44 @@
 ---
-// Mapa por UF: incidência de casos prováveis por 100 mil habitantes no ano (?ano=2024), com o
-// ranking das UFs. Clique numa UF abre a série histórica dela.
+// Mapa por região: incidência por 100 mil habitantes no ano (?ano=2024) nas regiões do país
+// (?pais=, padrão br), com o ranking. Clique numa região abre a série histórica dela.
 import BackendError from '../components/BackendError.astro';
 import ChoroplethMap from '../components/ChoroplethMap.astro';
 import EmptyState from '../components/EmptyState.astro';
-import FilterForm from '../components/FilterForm.astro';
+import AnaliseFiltros from '../components/AnaliseFiltros.astro';
+import CountrySwitcher from '../components/CountrySwitcher.astro';
 import Icon from '../components/Icon.astro';
 import KpiCard from '../components/KpiCard.astro';
 import KpiStrip from '../components/KpiStrip.astro';
 import PageHeader from '../components/PageHeader.astro';
 import RankingBars from '../components/RankingBars.astro';
 import SourceNote from '../components/SourceNote.astro';
-import { nomeDaUf } from '../data/ufs';
+import { comPais, nomeDaRegiao, paisDaUrl } from '../data/paises';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { LIMITES_INCIDENCIA } from '../lib/classes';
 import { parseAno } from '../lib/filtros';
 import { formatarInteiro, formatarSemana, formatarTaxa } from '../lib/format';
 import { anoEmAndamento, anosDisponiveis, incidenciaPorUf, totaisPorAno, ultimaSemana } from '../lib/series';
-import { gold } from '../lib/server/gold';
+import { geoDoPais } from '../lib/geo';
+import { comCasos, gold, type SemanaUf } from '../lib/server/gold';
 import { carregar } from '../lib/server/pagina';
 
 const INCIDENCIA_ALTA = LIMITES_INCIDENCIA[2]; // 300 por 100 mil
 
+const pais = paisDaUrl(Astro.url);
+const dp = pais.dados;
+const Casos = dp.rotuloCasos[0].toUpperCase() + dp.rotuloCasos.slice(1);
+const regiao = dp.rotuloRegiao === 'UF' ? 'UF' : 'província';
+const regioes = dp.rotuloRegiao === 'UF' ? 'UFs' : 'províncias';
+const nomeDaUf = (sigla: string) => nomeDaRegiao(pais, sigla);
+
 const dados = await carregar(Astro, async () => {
-	const g = await gold();
-	const brasil = await g.serieBrasil();
+	const g = (await gold()).pais(pais.codigo);
+	const brasil = comCasos(await g.serie(), dp.colunaCasos);
 	const anos = anosDisponiveis(brasil);
-	if (!anos.length) return { brasil, anos, filtro: null, ufs: [] };
+	if (!anos.length) return { brasil, anos, filtro: null, ufs: [] as SemanaUf[] };
 	const filtro = parseAno(Astro.url.searchParams.get('ano'), anos);
-	return { brasil, anos, filtro, ufs: await g.ufsDoAno(filtro.ano) };
+	const ufs = comCasos(await g.regioes(filtro.ano), dp.colunaCasos) as unknown as SemanaUf[];
+	return { brasil, anos, filtro, ufs };
 });
 
 const filtro = dados?.filtro ?? null;
@@ -40,18 +50,21 @@ const ultima = dados ? ultimaSemana(dados.brasil) : undefined;
 const maior = ranking[0];
 const acimaDoLimiar = ranking.filter((r) => r.incidencia >= INCIDENCIA_ALTA).length;
 const maxIncidencia = maior?.incidencia || 1;
-const titulo = 'Mapa por UF';
+const titulo = `Mapa por ${regiao}`;
 ---
 
 <BaseLayout
 	titulo={ano ? `${titulo} · ${ano}` : titulo}
-	descricao={`Incidência de casos prováveis de dengue por UF${ano ? ` em ${ano}` : ''}, por 100 mil habitantes.`}
+	descricao={`Incidência de ${dp.rotuloCasos} de dengue por ${regiao}${ano ? ` em ${ano}` : ''}, por 100 mil habitantes — ${pais.nome}.`}
 >
-	<PageHeader titulo={titulo} subtitulo="Casos prováveis de dengue por 100 mil habitantes em cada UF, no ano epidemiológico.">
+	<PageHeader titulo={titulo} subtitulo={`${Casos} de dengue por 100 mil habitantes em cada ${regiao}, no ano epidemiológico.`}>
 		<Fragment slot="meta">
-			{ultima && <SourceNote geradoEm={ultima.gold_generated_at} />}
+			{ultima && <SourceNote geradoEm={ultima.gold_generated_at} fonte={dp.selo} />}
 		</Fragment>
-		{filtro && dados && <FilterForm slot="acoes" ano={{ valor: filtro.ano, opcoes: dados.anos }} rotulo="Ano do mapa" />}
+		<div slot="acoes" class="ds-stack">
+			<CountrySwitcher atual={pais.codigo} url={Astro.url} />
+			{filtro && dados && <AnaliseFiltros pais={pais} ano={{ valor: filtro.ano, opcoes: dados.anos }} rotulo="Ano do mapa" />}
+		</div>
 		{
 			filtro?.ajustado && (
 				<div class="ds-callout ds-callout--warning" role="status">
@@ -76,10 +89,10 @@ const titulo = 'Mapa por UF';
 		{
 			totalBrasil && maior && (
 				<KpiStrip rotulo={`Indicadores de ${ano}`}>
-					<KpiCard destaque rotulo={`Incidência no Brasil em ${ano}`} valor={formatarTaxa(totalBrasil.incidencia)} unidade="/100 mil" nota={`${formatarInteiro(totalBrasil.casos)} casos prováveis`} />
+					<KpiCard destaque rotulo={`Incidência ${pais.codigo === 'br' ? 'no Brasil' : `em ${pais.nome}`} em ${ano}`} valor={formatarTaxa(totalBrasil.incidencia)} unidade="/100 mil" nota={`${formatarInteiro(totalBrasil.casos)} ${dp.rotuloCasos}`} />
 					<KpiCard rotulo="Maior incidência" valor={nomeDaUf(maior.uf)} nota={`${formatarTaxa(maior.incidencia)} /100 mil`} />
 					<KpiCard
-						rotulo={`UFs com ${INCIDENCIA_ALTA}+ /100 mil`}
+						rotulo={`${regioes === 'UFs' ? 'UFs' : 'Províncias'} com ${INCIDENCIA_ALTA}+ /100 mil`}
 						valor={`${acimaDoLimiar} de ${ranking.length}`}
 						ajuda="Incidência alta, no limiar usado pelo Ministério da Saúde (300 casos por 100 mil habitantes no ano)."
 					/>
@@ -90,25 +103,29 @@ const titulo = 'Mapa por UF';
 
 	<div class="ds-container ds-stack ds-stack--xl ds-main">
 		{dados === null && <BackendError />}
-		{dados && ranking.length === 0 && <EmptyState texto={ano ? `Não há dados das UFs para ${ano}.` : undefined} />}
+		{dados && ranking.length === 0 && <EmptyState texto={ano ? `Não há dados das ${regioes} para ${ano}.` : undefined} />}
 		{
 			dados && ranking.length > 0 && (
 				<div class="ds-layout">
 					<div class="ds-span-8">
 						<ChoroplethMap
-							titulo={`Incidência por UF · ${ano}`}
-							subtitulo="Clique numa UF para ver a série histórica"
-							valores={ranking.map((r) => ({ uf: r.uf, incidencia: r.incidencia, casos: r.casos }))}
-							fonte="Fonte: SINAN/Ministério da Saúde e população do IBGE."
+							titulo={`Incidência por ${regiao} · ${ano}`}
+							subtitulo={`Clique numa ${regiao} para ver a série histórica`}
+							valores={ranking.map((r) => ({ uf: r.uf, nome: nomeDaUf(r.uf), incidencia: r.incidencia, casos: r.casos }))}
+							geo={geoDoPais(pais.codigo)}
+							linkUf={`${comPais(pais, '/serie-historica')}${pais.codigo === 'br' ? '?' : '&'}uf=`}
+							rotuloCasos={Casos}
+							rotuloRegiao={dp.rotuloRegiao}
+							fonte={`Fonte: ${dp.fonte}.`}
 						/>
 					</div>
 					<div class="ds-span-4">
 						<RankingBars
-							titulo="Ranking das UFs"
+							titulo={`Ranking das ${regioes}`}
 							subtitulo={`Incidência por 100 mil · ${ano}`}
 							itens={ranking.map((r) => ({
 								nome: nomeDaUf(r.uf),
-								href: `/serie-historica?uf=${r.uf}`,
+								href: comPais(pais, '/serie-historica', { uf: r.uf }),
 								valor: formatarTaxa(r.incidencia),
 								proporcao: r.incidencia / maxIncidencia,
 							}))}

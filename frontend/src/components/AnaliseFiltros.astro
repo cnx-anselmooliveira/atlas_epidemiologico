@@ -1,0 +1,69 @@
+---
+// Filtros das telas de análise como formulário GET (mesmo padrão do FilterForm): funcionam sem
+// JavaScript (botão Aplicar) e, com JS, enviam ao mudar o campo. Mantém o país (?pais=) e as regiões
+// são as do país.
+import { PAIS_PADRAO, type Pais } from '../data/paises';
+
+interface Props {
+	pais: Pais;
+	/** Seletor de região (null = país inteiro). */
+	regiao?: { valor: string | null; rotulo: string };
+	ano?: { valor: number; opcoes: readonly number[] };
+	ordem?: { valor: string; opcoes: readonly { valor: string; rotulo: string }[] };
+	rotulo?: string;
+}
+const { pais, regiao, ano, ordem, rotulo = 'Filtros' } = Astro.props;
+const regioes = [...(pais.dados?.regioes ?? [])].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+---
+
+<form class="ds-cluster" method="get" data-ds-autosubmit aria-label={rotulo}>
+	{pais.codigo !== PAIS_PADRAO && <input type="hidden" name="pais" value={pais.codigo} />}
+	{
+		regiao && (
+			<label class="ds-field">
+				<span class="ds-field__label">{regiao.rotulo}</span>
+				<select class="ds-select" name="uf">
+					<option value="" selected={regiao.valor === null}>
+						{pais.nome}
+					</option>
+					{regioes.map((r) => (
+						<option value={r.sigla} selected={r.sigla === regiao.valor}>
+							{r.nome}
+						</option>
+					))}
+				</select>
+			</label>
+		)
+	}
+	{
+		ano && (
+			<label class="ds-field">
+				<span class="ds-field__label">Ano epidemiológico</span>
+				<select class="ds-select" name="ano">
+					{[...ano.opcoes]
+						.sort((a, b) => b - a)
+						.map((a) => (
+							<option value={a} selected={a === ano.valor}>
+								{a}
+							</option>
+						))}
+				</select>
+			</label>
+		)
+	}
+	{
+		ordem && (
+			<label class="ds-field">
+				<span class="ds-field__label">Ordem</span>
+				<select class="ds-select" name="ordem">
+					{ordem.opcoes.map((o) => (
+						<option value={o.valor} selected={o.valor === ordem.valor}>
+							{o.rotulo}
+						</option>
+					))}
+				</select>
+			</label>
+		)
+	}
+	<button class="ds-btn ds-btn--primary ds-btn--sm" type="submit" data-ds-hide-when-enhanced>Aplicar</button>
+</form>

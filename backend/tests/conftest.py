@@ -33,7 +33,15 @@ class FakeRepo(GoldRepository):
         linhas.sort(key=lambda r: tuple(r[c] for c in t.order_by))
         return linhas[offset : offset + limit]
 
+    def consultar_geo(self, t):
+        if self.falhar:
+            raise self.falhar
+        self.consultas += 1
+        return [dict(r) for r in self.linhas.get(t.table, [])]
+
     def geracao(self, t):
+        if self.falhar:
+            raise self.falhar
         return self.geracoes.get(t.table, "g1")
 
     def verificar(self):
@@ -83,12 +91,100 @@ def repo():
         {k: v for k, v in _semana(None, d, a, s, i).items() if k != "uf"}
         for i, (d, a, s) in enumerate(semanas)
     ]
+    provincias = [
+        _semana_argentina(uf, nome, d, a, s, i * 10 + n)
+        for n, (uf, nome) in enumerate([("N", "Misiones"), ("X", "Córdoba")])
+        for i, (d, a, s) in enumerate(semanas)
+    ]
+    so_do_pais = {"uf", "province_name"}
+    argentina = [
+        {
+            **{k: v for k, v in _semana_argentina(None, None, d, a, s, i).items() if k not in so_do_pais},
+            "unknown_province_cases": 1,
+        }
+        for i, (d, a, s) in enumerate(semanas)
+    ]
     return FakeRepo(
         {
             "gold_dengue_casos_provaveis_uf_semanal": ufs,
             "gold_dengue_casos_provaveis_brasil_semanal": brasil,
+            "gold_dengue_casos_provincia_semanal_argentina": provincias,
+            "gold_dengue_casos_argentina_semanal": argentina,
+            "silver_geo_provincia_argentina": [
+                {"uf": uf, "province_name": nome, "geojson": _quadrado_geojson(oeste)}
+                for uf, nome, oeste in [("N", "Misiones", -55.123456), ("X", "Córdoba", -65.0)]
+            ],
+            "gold_dengue_casos_uf_anual": [
+                {
+                    "uf": uf,
+                    "epi_year": ano,
+                    "probable_cases": casos,
+                    "deaths": obitos,
+                    "incidence": casos / 10,
+                }
+                for uf, ano, casos, obitos in [
+                    ("SP", 2024, 900, 3),
+                    ("MG", 2024, 1200, 5),
+                    ("SP", 2025, 50, 0),
+                ]
+            ],
+            "gold_dengue_casos_provincia_anual_argentina": [
+                {
+                    "uf": "N",
+                    "province_name": "Misiones",
+                    "epi_year": 2024,
+                    "confirmed_cases": 70,
+                    "incidence": 5.0,
+                }
+            ],
+            "gold_dengue_perfil_casos_brasil": [
+                {
+                    "epi_year": 2024,
+                    "uf": "SP",
+                    "sex": sexo,
+                    "age_band": "20-49",
+                    "probable_cases": n,
+                    "deaths": 0,
+                }
+                for sexo, n in [("F", 500), ("M", 400)]
+            ],
+            "gold_dengue_perfil_casos_argentina": [
+                {
+                    "epi_year": 2024,
+                    "uf": "N",
+                    "sex": None,
+                    "age_group_code": cod,
+                    "age_band": desc,
+                    "confirmed_cases": n,
+                }
+                for cod, desc, n in [("03", "De 15 a 24 anos", 40), ("04", "De 25 a 34 anos", 30)]
+            ],
         }
     )
+
+
+def _quadrado_geojson(oeste):
+    import json
+
+    anel = [[oeste, -27.0], [oeste + 1, -27.0], [oeste + 1, -26.0], [oeste, -26.0], [oeste, -27.0]]
+    return json.dumps({"type": "MultiPolygon", "coordinates": [[anel]]})
+
+
+def _semana_argentina(uf, nome, inicio, ano, semana, casos):
+    return {
+        "uf": uf,
+        "province_name": nome,
+        "week_start": inicio,
+        "epi_year": ano,
+        "epi_week": semana,
+        "confirmed_cases": casos,
+        "pregnancy_cases": 0,
+        "population": 2000,
+        "population_year": ano,
+        "population_origin": "projecao_indec",
+        "incidence": casos / 2000 * 100000,
+        "gold_generated_at": dt.datetime(2026, 11, 29, tzinfo=dt.UTC),
+    }
 
 
 @pytest.fixture

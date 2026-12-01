@@ -25,7 +25,7 @@ describe('backend mock', () => {
 		expect(new Set(corpo.map((l: { uf: string }) => l.uf))).toEqual(new Set(['SP']));
 		const semanas = corpo.map((l: { week_start: string }) => l.week_start);
 		expect(semanas).toEqual([...semanas].sort());
-		expect(semanas[0]).toBe('2023-12-31');
+		expect(semanas[0]).toBe('2017-12-31'); // semana 1 de 2018
 	});
 
 	it('ano corrente incompleto e anos epidemiológicos corretos', async () => {
@@ -65,5 +65,41 @@ describe('backend mock', () => {
 		const inicio = Date.now();
 		expect((await get('/gold/casos-provaveis-uf-semanal?__atraso=150&limit=1')).status).toBe(200);
 		expect(Date.now() - inicio).toBeGreaterThanOrEqual(140);
+	});
+});
+
+describe('rotas por país', () => {
+	it('Brasil por país igual às rotas antigas; Paraguai é 404', async () => {
+		const antiga = await get('/gold/casos-provaveis-uf-semanal?uf=SP&epi_year=2025&limit=1000');
+		const nova = await get('/gold/br/casos-regiao-semanal?regiao=SP&epi_year=2025&limit=1000');
+		expect(nova.corpo).toEqual(antiga.corpo);
+		const py = await get('/gold/py/casos-semanal');
+		expect(py.status).toBe(404);
+		expect(py.corpo.detail).toContain('não disponível');
+	});
+
+	it('Argentina: províncias de 2022 a 2026 e nacional = províncias + desconhecida', async () => {
+		const prov = (await get('/gold/ar/casos-regiao-semanal?epi_year=2024&limit=1000')).corpo;
+		expect(new Set(prov.map((l: { uf: string }) => l.uf))).toEqual(new Set(['B', 'C', 'N', 'X']));
+		const nac = (await get('/gold/ar/casos-semanal?epi_year=2024&limit=1000')).corpo;
+		const somaProv = prov.reduce((t: number, l: { confirmed_cases: number }) => t + l.confirmed_cases, 0);
+		const somaNac = nac.reduce((t: number, l: { confirmed_cases: number }) => t + l.confirmed_cases, 0);
+		expect(somaNac).toBe(somaProv + nac.length);
+		const anos = (await get('/gold/ar/casos-regiao-anual?regiao=N&limit=1000')).corpo.map((l: { epi_year: number }) => l.epi_year);
+		expect(anos).toEqual([2022, 2023, 2024, 2025, 2026]);
+	});
+
+	it('anual = soma das semanas; perfil somado = prováveis do ano da UF', async () => {
+		const semanas = (await get('/gold/br/casos-regiao-semanal?regiao=MG&epi_year=2024&limit=1000')).corpo;
+		const soma = semanas.reduce((t: number, l: { probable_cases: number }) => t + l.probable_cases, 0);
+		const [anual] = (await get('/gold/br/casos-regiao-anual?regiao=MG&epi_year=2024')).corpo;
+		expect(anual.probable_cases).toBe(soma);
+		expect(anual.weeks).toBe(52);
+		const perfil = (await get('/gold/br/perfil?regiao=MG&epi_year=2024&limit=1000')).corpo;
+		expect(perfil.reduce((t: number, l: { probable_cases: number }) => t + l.probable_cases, 0)).toBe(soma);
+		expect(new Set(perfil.map((l: { sex: string }) => l.sex))).toEqual(new Set(['F', 'M', 'I']));
+		const ar = (await get('/gold/ar/perfil?regiao=N&epi_year=2024')).corpo;
+		expect(ar).toHaveLength(6);
+		expect(ar.every((l: { sex: unknown }) => l.sex === null)).toBe(true);
 	});
 });

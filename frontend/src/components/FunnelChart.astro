@@ -1,0 +1,113 @@
+---
+// Funil de gravidade: as etapas que a fonte publica, em ordem, como barras horizontais na mesma
+// escala (o trapézio do funil distorceria as proporções), com o total e a proporção sobre a etapa
+// anterior escritos em cada barra. As últimas etapas são pequenas: a barra tem largura mínima e o
+// número vai no rótulo.
+import { formatarInteiro } from '../lib/format';
+import DataTable from './DataTable.astro';
+
+export interface Etapa {
+	rotulo: string;
+	valor: number;
+}
+
+interface Props {
+	titulo: string;
+	subtitulo?: string;
+	etapas: readonly Etapa[];
+	fonte?: string;
+}
+const { titulo, subtitulo, etapas, fonte } = Astro.props;
+
+const pct = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: n < 1 ? 2 : 1 })}%`;
+const props_ = etapas.map((e, i) => (i === 0 || !etapas[i - 1].valor ? null : (e.valor / etapas[i - 1].valor) * 100));
+const dados = JSON.stringify({ etapas: etapas.map((e, i) => [e.rotulo, e.valor, props_[i]]) }).replace(/</g, '\\u003c');
+const linhas = etapas.map((e, i) => ({
+	etapa: e.rotulo,
+	total: formatarInteiro(e.valor),
+	proporcao: props_[i] === null ? '—' : pct(props_[i]!),
+}));
+---
+
+<figure class="ds-card ds-figure" data-grafico="funil">
+	<div class="ds-figure__header">
+		<div>
+			<h2 class="ds-figure__title">{titulo}</h2>
+			{subtitulo && <p class="ds-figure__subtitle">{subtitulo}</p>}
+		</div>
+	</div>
+	<div class="ds-figure__plot" style={`--plot-height: ${etapas.length * 52 + 32}px`} role="img" aria-label={`${titulo}: ${etapas.length} etapas; valores na tabela.`}></div>
+	<div class="ds-figure__fallback">
+		<DataTable
+			colunas={[
+				{ chave: 'etapa', rotulo: 'Etapa' },
+				{ chave: 'total', rotulo: 'Total', numerica: true },
+				{ chave: 'proporcao', rotulo: '% da etapa anterior', numerica: true },
+			]}
+			linhas={linhas}
+			legenda={titulo}
+			compacta
+		/>
+	</div>
+	{fonte && <figcaption class="ds-figure__caption"><span>{fonte}</span></figcaption>}
+	<script is:inline type="application/json" data-funil set:html={dados} />
+</figure>
+
+<script>
+	import { BarChart } from 'echarts/charts';
+	import { GridComponent, TooltipComponent } from 'echarts/components';
+	import * as echarts from 'echarts/core';
+	import { SVGRenderer } from 'echarts/renderers';
+
+	import { fmt } from '../scripts/ds/ds.js';
+	import { mountChart, tooltipHTML } from '../scripts/ds/echarts-theme.js';
+
+	echarts.use([BarChart, GridComponent, TooltipComponent, SVGRenderer]);
+
+	type Dados = { etapas: [string, number, number | null][] };
+	const pct = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: n < 1 ? 2 : 1 })}%`;
+
+	for (const figura of document.querySelectorAll<HTMLElement>('figure[data-grafico="funil"]')) {
+		const json = figura.querySelector('script[data-funil]')?.textContent;
+		const plot = figura.querySelector<HTMLElement>('.ds-figure__plot');
+		if (!json || !plot) continue;
+		const d: Dados = JSON.parse(json);
+		if (!d.etapas.length) continue;
+		const rotulo = (valor: number, p: number | null) => (p === null ? fmt.int(valor) : `${fmt.int(valor)} · ${pct(p)} da anterior`);
+
+		mountChart(echarts, plot, (v: { categorical: string[]; ink2: string }) => ({
+			grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: true },
+			tooltip: {
+				trigger: 'item',
+				formatter: (p: { dataIndex: number; color: string }) => {
+					const [nome, valor, prop] = d.etapas[p.dataIndex];
+					return tooltipHTML(nome, [
+						{ label: 'Total', value: fmt.int(valor), color: p.color },
+						...(prop === null ? [] : [{ label: '% da etapa anterior', value: pct(prop), color: p.color }]),
+					]);
+				},
+			},
+			// folga à direita para o rótulo depois da maior barra
+			xAxis: { type: 'value', show: false, max: Math.max(1, ...d.etapas.map(([, n]) => n)) * 1.7 },
+			yAxis: { type: 'category', inverse: true, data: d.etapas.map(([n]) => n), axisLine: { show: false } },
+			series: [
+				{
+					type: 'bar',
+					data: d.etapas.map(([, valor]) => valor),
+					color: v.categorical[0],
+					barMinHeight: 3,
+					barMaxWidth: 28,
+					itemStyle: { borderRadius: [0, 4, 4, 0] },
+					// rótulo depois do fim da barra, em tinta (nunca na cor da série)
+					label: {
+						show: true,
+						position: 'right',
+						color: v.ink2,
+						distance: 6,
+						formatter: (p: { dataIndex: number }) => rotulo(d.etapas[p.dataIndex][1], d.etapas[p.dataIndex][2]),
+					},
+				},
+			],
+		}));
+	}
+</script>

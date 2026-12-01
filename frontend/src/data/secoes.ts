@@ -4,7 +4,10 @@
 export type StatusSecao = 'disponivel' | 'em-breve';
 
 /** Ícones de public/icons.svg (#i-<nome>). */
-export type Icone = 'chart' | 'map' | 'info' | 'pulse' | 'database';
+export type Icone = 'chart' | 'map' | 'info' | 'pulse' | 'database' | 'calendar' | 'alert' | 'table';
+
+/** Seções principais e o grupo "Análises" (no cabeçalho, um menu próprio). */
+export type GrupoSecao = 'principal' | 'analises';
 
 export interface Secao {
 	id: string;
@@ -14,6 +17,9 @@ export interface Secao {
 	href: string;
 	status: StatusSecao;
 	icone: Icone;
+	grupo?: GrupoSecao;
+	/** A página lê ?pais=: os links para ela mantêm o país escolhido. */
+	porPais?: boolean;
 }
 
 export const SECOES: readonly Secao[] = [
@@ -24,6 +30,7 @@ export const SECOES: readonly Secao[] = [
 		href: '/serie-historica',
 		status: 'disponivel',
 		icone: 'chart',
+		porPais: true,
 	},
 	{
 		id: 'mapa',
@@ -32,6 +39,7 @@ export const SECOES: readonly Secao[] = [
 		href: '/mapa',
 		status: 'disponivel',
 		icone: 'map',
+		porPais: true,
 	},
 	{
 		id: 'previsao',
@@ -40,6 +48,7 @@ export const SECOES: readonly Secao[] = [
 		href: '/previsao',
 		status: 'disponivel',
 		icone: 'pulse',
+		porPais: true,
 	},
 	{
 		id: 'qualidade-dos-dados',
@@ -48,6 +57,47 @@ export const SECOES: readonly Secao[] = [
 		href: '/qualidade-dos-dados',
 		status: 'disponivel',
 		icone: 'database',
+		porPais: true,
+	},
+	{
+		id: 'sazonalidade',
+		titulo: 'Sazonalidade',
+		descricao: 'Quando a dengue chega a cada região: mapa de calor por semana e as temporadas lado a lado.',
+		href: '/sazonalidade',
+		status: 'disponivel',
+		icone: 'calendar',
+		grupo: 'analises',
+		porPais: true,
+	},
+	{
+		id: 'canal-endemico',
+		titulo: 'Canal endêmico',
+		descricao: 'Se a semana está dentro, acima ou abaixo do esperado para a época do ano, e as regiões em alerta.',
+		href: '/canal-endemico',
+		status: 'disponivel',
+		icone: 'alert',
+		grupo: 'analises',
+		porPais: true,
+	},
+	{
+		id: 'gravidade',
+		titulo: 'Gravidade e perfil',
+		descricao: 'Da notificação ao óbito, a letalidade por região e a pirâmide etária dos casos.',
+		href: '/gravidade',
+		status: 'disponivel',
+		icone: 'table',
+		grupo: 'analises',
+		porPais: true,
+	},
+	{
+		id: 'evolucao',
+		titulo: 'Evolução',
+		descricao: 'O mapa semana a semana, com reprodução, e a corrida do ranking das regiões ano a ano.',
+		href: '/evolucao',
+		status: 'disponivel',
+		icone: 'map',
+		grupo: 'analises',
+		porPais: true,
 	},
 	{
 		id: 'sobre',
@@ -58,6 +108,15 @@ export const SECOES: readonly Secao[] = [
 		icone: 'info',
 	},
 ];
+
+export const SECOES_PRINCIPAIS = SECOES.filter((s) => (s.grupo ?? 'principal') === 'principal');
+export const SECOES_ANALISES = SECOES.filter((s) => s.grupo === 'analises');
+
+/** Link da seção mantendo o país da página atual (?pais=) quando a seção é por país. */
+export function hrefDaSecao(secao: Secao, url: URL): string {
+	const pais = url.searchParams.get('pais');
+	return secao.porPais && pais ? `${secao.href}?pais=${encodeURIComponent(pais)}` : secao.href;
+}
 
 export function secaoAtual(caminho: string): Secao | undefined {
 	return SECOES.find((s) => caminho === s.href || caminho.startsWith(`${s.href}/`));

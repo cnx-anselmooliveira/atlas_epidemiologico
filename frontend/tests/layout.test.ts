@@ -23,6 +23,24 @@ describe('SiteHeader', () => {
 		expect(html).toContain('href="/previsao"');
 	});
 
+	it('grupo Análises: as quatro telas num <details>, a atual marcada e o grupo indicado', async () => {
+		const html = await container.renderToString(SiteHeader, emPagina('/canal-endemico'));
+		const grupo = html.slice(html.indexOf('data-grupo="analises"'), html.indexOf('</details>'));
+		for (const href of ['/sazonalidade', '/canal-endemico', '/gravidade', '/evolucao']) expect(grupo).toContain(`href="${href}"`);
+		expect(grupo).toMatch(/<summary[^>]*aria-current="true"/);
+		expect(grupo).toMatch(/<a[^>]*href="\/canal-endemico"[^>]*aria-current="page"/);
+		// fora do grupo, nenhuma tela de análise
+		expect(html.slice(0, html.indexOf('data-grupo="analises"'))).not.toContain('href="/sazonalidade"');
+	});
+
+	it('os links das telas por país mantêm o país; os outros não', async () => {
+		const html = await container.renderToString(SiteHeader, emPagina('/sazonalidade?pais=ar&ano=2024'));
+		expect(html).toContain('href="/canal-endemico?pais=ar"');
+		expect(html).toContain('href="/evolucao?pais=ar"');
+		expect(html).toContain('href="/sobre"');
+		expect(html).not.toContain('href="/sobre?pais');
+	});
+
 	it('na página inicial nenhuma seção fica marcada', async () => {
 		const html = await container.renderToString(SiteHeader, emPagina('/'));
 		expect(html).not.toContain('aria-current');

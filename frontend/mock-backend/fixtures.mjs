@@ -1,11 +1,12 @@
 // Fixtures do backend mock: pequenas, determinísticas e coerentes com as golds reais.
-// - 4 UFs (SP, MG, RJ, AC) × semanas epidemiológicas de 2024, 2025 e 2026 (até a semana 20,
-//   ou seja, ano corrente incompleto)
+// - 4 UFs (SP, MG, RJ, AC) × semanas epidemiológicas de 2018 a 2026 (2026 até a semana 20,
+//   ou seja, ano corrente incompleto). 2018–2023 existem para o canal endêmico ter 8 anos de
+//   referência; RJ tem esses anos baixos, para ficar acima do esperado em 2026.
 // - Brasil = soma das 4 UFs na mesma semana (na gold real, das 27)
 // Mesmas colunas devolvidas pelas rotas do backend (backend/app/tables.py).
 
 export const UFS = { SP: 46_000_000, MG: 21_000_000, RJ: 17_000_000, AC: 900_000 };
-const PRIMEIRA_SEMANA = '2023-12-31'; // domingo da semana 1 de 2024
+const PRIMEIRA_SEMANA = '2017-12-31'; // domingo da semana 1 de 2018
 const ULTIMA = { ano: 2026, semana: 20 };
 export const GERADO_EM = '2026-11-17T04:01:34.792722+00:00';
 
@@ -20,7 +21,7 @@ function anoEpi(inicioMs) {
 	return new Date(inicioMs + 3 * DIA).getUTCFullYear();
 }
 
-function semanas() {
+export function semanas() {
 	const lista = [];
 	let ms = Date.parse(`${PRIMEIRA_SEMANA}T00:00:00Z`);
 	let ano = anoEpi(ms);
@@ -39,9 +40,10 @@ function semanas() {
 /** Curva sazonal com pico perto da semana 12; cada UF e cada ano com escala própria. */
 function casos(uf, ano, semana) {
 	const escalaUf = { SP: 900, MG: 700, RJ: 300, AC: 40 }[uf];
-	const escalaAno = { 2024: 2.0, 2025: 1.0, 2026: 0.6 }[ano] ?? 1;
+	const escalaAno = { 2018: 0.5, 2019: 1.2, 2020: 0.6, 2021: 0.3, 2022: 0.8, 2023: 1.1, 2024: 2.0, 2025: 1.0, 2026: 0.6 }[ano] ?? 1;
+	const fatorRj = uf === 'RJ' && ano < 2024 ? 0.3 : 1;
 	const pico = Math.exp(-((semana - 12) ** 2) / 60);
-	return Math.round(escalaUf * escalaAno * (0.05 + pico));
+	return Math.round(escalaUf * escalaAno * fatorRj * (0.05 + pico));
 }
 
 // Qualidade do dado: frações escolhidas para cair em faixas diferentes da página de qualidade

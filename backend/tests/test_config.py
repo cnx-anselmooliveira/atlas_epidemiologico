@@ -17,6 +17,13 @@ def test_datasets_pelo_ambiente(monkeypatch, ambiente, gold, forecast):
     assert (s.bq_dataset_gold, s.bq_dataset_forecast) == (gold, forecast)
 
 
+def test_silver_pelo_ambiente(monkeypatch):
+    monkeypatch.delenv("BQ_DATASET_SILVER", raising=False)
+    for ambiente, silver in (("dev", "silver_dev"), ("hml", "silver_hml"), ("prod", "silver")):
+        monkeypatch.setenv("ATLAS_ENV", ambiente)
+        assert Settings(_env_file=None).bq_dataset_silver == silver
+
+
 def test_sem_ambiente_e_dev(monkeypatch):
     for v in ("ATLAS_ENV", "BQ_DATASET_GOLD", "BQ_DATASET_FORECAST"):
         monkeypatch.delenv(v, raising=False)

@@ -1,6 +1,10 @@
 ---
-// Rodapé: descrição, navegação das seções disponíveis e fonte dos dados.
-import { SECOES } from '../data/secoes';
+// Rodapé: descrição, navegação das seções disponíveis e fonte dos dados do país da página.
+import { paisDaUrl } from '../data/paises';
+import { SECOES, hrefDaSecao } from '../data/secoes';
+
+const pais = paisDaUrl(Astro.url);
+const [fonteCasos, fontePopulacao, definicao] = pais.dados.rodape;
 ---
 
 <footer class="ds-footer">
@@ -8,22 +12,22 @@ import { SECOES } from '../data/secoes';
 		<div class="ds-footer__grid">
 			<div>
 				<p class="ds-footer__title">Atlas Epidemiológico da Dengue</p>
-				<p>Painel acadêmico de vigilância da dengue no Brasil, com dados abertos do Ministério da Saúde.</p>
+				<p>Painel acadêmico de vigilância da dengue na América do Sul, com dados abertos dos ministérios da saúde.</p>
 			</div>
 			<div>
 				<p class="ds-footer__title">Seções</p>
 				<ul>
-					{SECOES.filter((s) => s.status === 'disponivel').map((s) => <li><a href={s.href}>{s.titulo}</a></li>)}
+					{SECOES.filter((s) => s.status === 'disponivel').map((s) => <li><a href={hrefDaSecao(s, Astro.url)}>{s.titulo}</a></li>)}
 				</ul>
 			</div>
 			<div>
 				<p class="ds-footer__title">Fonte dos dados</p>
 				<ul>
-					<li>SINAN · Ministério da Saúde</li>
-					<li>População: IBGE</li>
+					<li>{fonteCasos}</li>
+					<li>{fontePopulacao}</li>
 				</ul>
 			</div>
 		</div>
-		<div class="ds-footer__bottom"><span>PPGCC · UTFPR</span><span>Casos prováveis: notificações não descartadas.</span></div>
+		<div class="ds-footer__bottom"><span>PPGCC · UTFPR</span><span>{definicao}</span></div>
 	</div>
 </footer>

@@ -78,7 +78,7 @@ describe('formatação pt-BR', () => {
 
 describe('agregações', () => {
 	it('anos e última semana', () => {
-		expect(anosDisponiveis(brasil)).toEqual([2024, 2025, 2026]);
+		expect(anosDisponiveis(brasil)).toEqual([2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]);
 		expect(ultimaSemana(brasil)).toMatchObject({ epi_year: 2026, epi_week: 20 });
 	});
 
@@ -92,12 +92,12 @@ describe('agregações', () => {
 
 	it('totais por ano batem com a soma das semanas', () => {
 		const totais = totaisPorAno(brasil);
-		expect(totais.map((t) => t.ano)).toEqual([2024, 2025, 2026]);
-		const t2024 = totais[0];
+		expect(totais.map((t) => t.ano)).toEqual([2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]);
+		const t2024 = totais.find((t) => t.ano === 2024)!;
 		const soma = brasil.filter((s) => s.epi_year === 2024).reduce((a, s) => a + s.probable_cases, 0);
 		expect(t2024).toMatchObject({ casos: soma, semanas: 52, emAndamento: false });
 		expect(t2024.incidencia).toBeCloseTo((soma / brasil[0].population) * 100_000);
-		expect(totais[2]).toMatchObject({ semanas: 20, emAndamento: true });
+		expect(totais.at(-1)).toMatchObject({ ano: 2026, semanas: 20, emAndamento: true });
 	});
 
 	it('comparação com a mesma semana do ano anterior', () => {

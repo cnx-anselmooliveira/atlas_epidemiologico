@@ -1,0 +1,86 @@
+version: 2
+
+models:
+  - name: gold_dengue_casos_uf_anual
+    description: >
+      Casos prováveis de dengue por UF de residência e ano epidemiológico, com
+      notificados, confirmados, sinais de alarme, graves, óbitos, população,
+      incidência e letalidade. Soma das semanas de gold_dengue_casos_provaveis_uf_semanal
+      (mesma definição de caso), conferida por assert_anual_igual_soma_semanas_brasil.
+      O ano em andamento entra só com as semanas já publicadas. Grão: UF × ano.
+    data_tests:
+      - unique:
+          column_name: "concat(uf, '|', cast(epi_year as string))"
+    columns:
+      - name: uf
+        description: Sigla da UF de residência. Identificador.
+        data_tests: [not_null]
+      - name: epi_year
+        description: Ano epidemiológico. Identificador.
+        data_tests: [not_null]
+      - name: weeks
+        description: Semanas epidemiológicas do ano na série (52 ou 53; menos no ano em andamento).
+      - name: notified_cases
+        description: Total de notificações no ano.
+      - name: probable_cases
+        description: Casos prováveis (notificações não descartadas) no ano.
+        data_tests: [not_null]
+      - name: confirmed_cases
+        description: Casos confirmados no ano.
+      - name: alarm_cases
+        description: Dengue com sinais de alarme ou com complicações no ano.
+      - name: severe_cases
+        description: Dengue grave, febre hemorrágica ou síndrome do choque no ano.
+      - name: deaths
+        description: Casos prováveis com data de óbito preenchida no ano.
+      - name: population
+        description: População residente da UF no ano epidemiológico.
+        data_tests: [not_null]
+      - name: population_year
+        description: Ano de referência da população.
+      - name: population_origin
+        description: Origem da população (censo, estimativa, interpolado ou extrapolado).
+      - name: incidence
+        description: Casos prováveis do ano por 100 mil habitantes.
+      - name: case_fatality_pct
+        description: Letalidade em %, óbitos sobre casos prováveis; nula sem casos.
+      - name: gold_generated_at
+        description: Momento em que o dbt gerou a tabela.
+
+  - name: gold_dengue_casos_provincia_anual_argentina
+    description: >
+      Casos confirmados de dengue por província de residência da Argentina e ano
+      epidemiológico, com gestantes, população e incidência. Soma das semanas de
+      gold_dengue_casos_provincia_semanal_argentina, conferida por
+      assert_anual_igual_soma_semanas_argentina. A fonte não publica gravidade nem
+      óbitos. Os casos sem província ficam só na gold nacional. Grão: província × ano.
+    data_tests:
+      - unique:
+          column_name: "concat(uf, '|', cast(epi_year as string))"
+    columns:
+      - name: uf
+        description: Província, código ISO 3166-2:AR sem o prefixo "AR-". Identificador.
+        data_tests: [not_null]
+      - name: province_name
+        description: Nome da província.
+      - name: epi_year
+        description: Ano epidemiológico. Identificador.
+        data_tests: [not_null]
+      - name: weeks
+        description: Semanas epidemiológicas do ano na série.
+      - name: confirmed_cases
+        description: Casos confirmados de dengue no ano (inclui gestantes).
+        data_tests: [not_null]
+      - name: pregnancy_cases
+        description: Casos de "Dengue durante la gestación" no ano.
+      - name: population
+        description: População da província no ano (projeção do INDEC ou Censo 2022).
+        data_tests: [not_null]
+      - name: population_year
+        description: Ano de referência da população.
+      - name: population_origin
+        description: projecao_indec ou censo_2022.
+      - name: incidence
+        description: Casos confirmados do ano por 100 mil habitantes.
+      - name: gold_generated_at
+        description: Momento em que o dbt gerou a tabela.

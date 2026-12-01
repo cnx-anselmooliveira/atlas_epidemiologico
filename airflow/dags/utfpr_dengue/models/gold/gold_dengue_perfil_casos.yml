@@ -1,0 +1,74 @@
+version: 2
+
+models:
+  - name: gold_dengue_perfil_casos_brasil
+    description: >
+      Perfil dos casos prováveis de dengue no Brasil por ano epidemiológico, UF de
+      residência, sexo e faixa etária, com sinais de alarme, graves e óbitos. Mesmas
+      regras de data, lugar e classificação da gold semanal: a soma de um ano é igual
+      aos casos prováveis do ano (assert_perfil_igual_casos_provaveis_brasil).
+      Grão: ano × UF × sexo × faixa etária.
+    data_tests:
+      - unique:
+          column_name: "concat(cast(epi_year as string), '|', uf, '|', sex, '|', age_band)"
+    columns:
+      - name: epi_year
+        description: Ano epidemiológico da semana dos sintomas (ou da notificação, na queda). Identificador.
+        data_tests: [not_null]
+      - name: uf
+        description: Sigla da UF de residência (ou de notificação, na queda). Identificador.
+        data_tests: [not_null]
+      - name: sex
+        description: Sexo do paciente no SINAN — M, F ou I (ignorado, inclusive vazio). Identificador.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [M, F, I]
+      - name: age_band
+        description: Faixa etária pela idade na notificação (<1, 1-4, 5-9, 10-14, 15-19, 20-49, 50-64, 65+ ou ignorada). Identificador.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['<1', '1-4', '5-9', '10-14', '15-19', '20-49', '50-64', '65+', 'ignorada']
+      - name: probable_cases
+        description: Casos prováveis (notificações não descartadas).
+        data_tests: [not_null]
+      - name: alarm_cases
+        description: Dengue com sinais de alarme ou com complicações.
+      - name: severe_cases
+        description: Dengue grave, febre hemorrágica ou síndrome do choque.
+      - name: deaths
+        description: Casos prováveis com data de óbito preenchida.
+      - name: gold_generated_at
+        description: Momento em que o dbt gerou a tabela.
+
+  - name: gold_dengue_perfil_casos_argentina
+    description: >
+      Perfil dos casos confirmados de dengue na Argentina por ano epidemiológico,
+      província de residência e faixa etária da fonte (SNVS). A fonte não publica o
+      sexo, então `sex` é sempre nulo. A soma de um ano é igual aos casos confirmados
+      do ano na gold nacional (assert_perfil_igual_casos_argentina). Casos sem
+      província têm uf nula. Grão: ano × província × faixa etária.
+    data_tests:
+      - unique:
+          column_name: "concat(cast(epi_year as string), '|', coalesce(uf, '?'), '|', age_group_code)"
+    columns:
+      - name: epi_year
+        description: Ano epidemiológico. Identificador.
+        data_tests: [not_null]
+      - name: uf
+        description: Província, código ISO 3166-2:AR sem o prefixo "AR-"; nula para a desconhecida. Identificador.
+      - name: sex
+        description: Sempre nulo (a fonte não publica o sexo).
+      - name: age_group_code
+        description: Código da faixa etária na fonte (99 quando ausente). Identificador.
+        data_tests: [not_null]
+      - name: age_band
+        description: Descrição da faixa etária na fonte ("Sin especificar" quando ausente).
+      - name: confirmed_cases
+        description: Casos confirmados de dengue (inclui a gestação).
+        data_tests: [not_null]
+      - name: gold_generated_at
+        description: Momento em que o dbt gerou a tabela.

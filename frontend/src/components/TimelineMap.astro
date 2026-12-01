@@ -1,0 +1,213 @@
+---
+// Mapa por semana: incidência de cada região numa semana do ano, nas faixas semanais fixas (a mesma
+// escala em todas as semanas). Sem JavaScript: formulário GET com a semana (?semana=) e a tabela da
+// semana. Com JavaScript: troca de semana sem recarregar, botão de reproduzir/pausar (nunca começa
+// sozinho) e a URL atualizada; com movimento reduzido, sem transição animada.
+import { FAIXAS_SEMANAIS } from '../lib/classes';
+import { formatarInteiro, formatarTaxa } from '../lib/format';
+import DataTable from './DataTable.astro';
+
+export interface ValorSemana {
+	uf: string;
+	semana: number;
+	incidencia: number;
+	casos: number;
+}
+
+interface Props {
+	titulo: string;
+	subtitulo?: string;
+	ano: number;
+	semana: number;
+	regioes: readonly { uf: string; nome: string }[];
+	/** Todas as semanas do ano (a da página e as da reprodução). */
+	valores: readonly ValorSemana[];
+	/** GeoJSON das regiões (propriedade `name` = código da região); null: só a tabela. */
+	geo: { url: string; nome: string } | null;
+	/** Parâmetros a manter no formulário (ex.: pais, ano). */
+	manter: Record<string, string>;
+	rotuloCasos: string;
+	rotuloRegiao: string;
+	fonte?: string;
+}
+const { titulo, subtitulo, ano, semana, regioes, valores, geo, manter, rotuloCasos, rotuloRegiao, fonte } = Astro.props;
+
+const semanas = [...new Set(valores.map((v) => v.semana))].sort((a, b) => a - b);
+const atual = semanas.includes(semana) ? semana : (semanas.at(-1) ?? 1);
+const indiceRegiao = new Map(regioes.map((r, i) => [r.uf, i]));
+const dados = JSON.stringify({
+	ano,
+	geo,
+	rotuloCasos,
+	semanas,
+	atual,
+	regioes: regioes.map((r) => [r.uf, r.nome]),
+	faixas: FAIXAS_SEMANAIS.map((f) => ({ min: f.min, max: f.max, classe: f.classe })),
+	// por semana: [índice da região, incidência, casos]
+	porSemana: Object.fromEntries(
+		semanas.map((s) => [s, valores.filter((v) => v.semana === s).map((v) => [indiceRegiao.get(v.uf) ?? -1, v.incidencia, v.casos])]),
+	),
+}).replace(/</g, '\\u003c');
+
+const linhas = regioes
+	.map((r) => valores.find((v) => v.uf === r.uf && v.semana === atual) ?? { uf: r.uf, semana: atual, incidencia: 0, casos: 0 })
+	.sort((a, b) => b.incidencia - a.incidencia)
+	.map((v) => ({ regiao: regioes.find((r) => r.uf === v.uf)?.nome ?? v.uf, incidencia: formatarTaxa(v.incidencia), casos: formatarInteiro(v.casos) }));
+---
+
+<figure class="ds-card ds-figure" data-grafico="mapa-tempo">
+	<div class="ds-figure__header">
+		<div>
+			<h2 class="ds-figure__title">{titulo}</h2>
+			{subtitulo && <p class="ds-figure__subtitle">{subtitulo}</p>}
+		</div>
+	</div>
+	<form class="controle" method="get" aria-label="Semana do mapa">
+		{Object.entries(manter).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+		<button type="button" class="ds-btn ds-btn--secondary reproduzir" aria-pressed="false" hidden>Reproduzir</button>
+		<label class="faixa">
+			<span class="ds-label-sm">Semana epidemiológica</span>
+			<input type="range" name="semana" min={semanas[0] ?? 1} max={semanas.at(-1) ?? 1} step="1" value={atual} />
+		</label>
+		<output class="rotulo-semana" aria-live="polite">SE {atual}/{ano}</output>
+		<button type="submit" class="ds-btn ds-btn--ghost ver">Ver semana</button>
+	</form>
+	{geo && <div class="ds-figure__plot ds-figure__plot--map" role="img" aria-label={`${titulo}, SE ${atual}/${ano}; valores na tabela.`} />}
+	{!geo && <p class="ds-callout" role="note">O mapa deste país ainda não está disponível; os valores estão na tabela.</p>}
+	<div class="ds-legend-scale">
+		<span class="ds-label-sm">{rotuloCasos} por 100 mil habitantes, por semana</span>
+		<div class="ds-legend-scale__bar ds-legend-scale__bar--steps">
+			{FAIXAS_SEMANAIS.map((f) => <span style={`--swatch: var(--viz-map-${f.classe})`} title={f.rotulo} />)}
+		</div>
+		<div class="ds-legend-scale__ticks">{FAIXAS_SEMANAIS.map((f) => <span>{f.max === null ? `${f.min}+` : f.min}</span>)}</div>
+	</div>
+	<div class="ds-figure__fallback">
+		<DataTable
+			colunas={[
+				{ chave: 'regiao', rotulo: rotuloRegiao },
+				{ chave: 'incidencia', rotulo: 'Incidência /100 mil', numerica: true },
+				{ chave: 'casos', rotulo: rotuloCasos, numerica: true },
+			]}
+			linhas={linhas}
+			legenda={`${titulo}, SE ${atual}/${ano}`}
+			compacta
+			rolagem
+		/>
+	</div>
+	{fonte && <figcaption class="ds-figure__caption"><span>{fonte}</span></figcaption>}
+	<script is:inline type="application/json" data-mapa-tempo set:html={dados} />
+</figure>
+
+<style>
+	.controle {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: var(--space-3);
+	}
+	.faixa {
+		display: grid;
+		gap: var(--space-1);
+		flex: 1 1 200px;
+		min-width: 0;
+	}
+	.faixa input {
+		width: 100%;
+	}
+	.rotulo-semana {
+		font-variant-numeric: tabular-nums;
+		font-weight: var(--weight-semibold);
+		min-width: 8ch;
+	}
+</style>
+
+<script>
+	import { MapChart } from 'echarts/charts';
+	import { TooltipComponent, VisualMapComponent } from 'echarts/components';
+	import * as echarts from 'echarts/core';
+	import { SVGRenderer } from 'echarts/renderers';
+
+	import { criarReproducao, movimentoReduzido } from '../lib/reproducao';
+	import { fmt } from '../scripts/ds/ds.js';
+	import { mountChart, tooltipHTML } from '../scripts/ds/echarts-theme.js';
+
+	echarts.use([MapChart, TooltipComponent, VisualMapComponent, SVGRenderer]);
+
+	type Dados = {
+		ano: number;
+		geo: { url: string; nome: string } | null;
+		rotuloCasos: string;
+		semanas: number[];
+		atual: number;
+		regioes: [string, string][];
+		faixas: { min: number; max: number | null; classe: number }[];
+		porSemana: Record<string, [number, number, number][]>;
+	};
+
+	for (const figura of document.querySelectorAll<HTMLElement>('figure[data-grafico="mapa-tempo"]')) {
+		const json = figura.querySelector('script[data-mapa-tempo]')?.textContent;
+		const plot = figura.querySelector<HTMLElement>('.ds-figure__plot');
+		if (!json || !plot) continue;
+		const d: Dados = JSON.parse(json);
+		if (!d.geo) continue;
+		const geo = await fetch(d.geo.url).then((r) => (r.ok ? r.json() : null));
+		if (!geo) continue;
+		echarts.registerMap(d.geo.nome, geo);
+		const reduzido = movimentoReduzido();
+		const serie = (semana: number) =>
+			(d.porSemana[semana] ?? []).map(([i, inc, casos]) => ({ name: d.regioes[i]?.[0], value: inc, casos, nome: d.regioes[i]?.[1] }));
+
+		const grafico = mountChart(echarts, plot, (v: { mapClasses: string[]; nodata: string }) => ({
+			animation: !reduzido,
+			animationDurationUpdate: reduzido ? 0 : 300,
+			tooltip: {
+				trigger: 'item',
+				formatter: (p: { data?: { nome: string; value: number; casos: number }; name: string; color: string }) =>
+					p.data
+						? tooltipHTML(p.data.nome, [
+								{ label: 'Incidência /100 mil', value: fmt.dec(p.data.value), color: p.color },
+								{ label: d.rotuloCasos, value: fmt.int(p.data.casos), color: p.color },
+							])
+						: tooltipHTML(p.name, [{ label: 'Sem dados', value: '—', color: v.nodata }]),
+			},
+			visualMap: {
+				type: 'piecewise',
+				show: false,
+				dimension: 0,
+				pieces: d.faixas.map((f) => ({ gte: f.min, ...(f.max === null ? {} : { lt: f.max }), color: v.mapClasses[f.classe - 1] })),
+			},
+			series: [{ type: 'map', map: d.geo!.nome, roam: false, layoutCenter: ['50%', '50%'], layoutSize: '95%', data: serie(d.atual) }],
+		}));
+
+		const faixa = figura.querySelector<HTMLInputElement>('input[name="semana"]')!;
+		const rotulo = figura.querySelector<HTMLOutputElement>('.rotulo-semana')!;
+		const botao = figura.querySelector<HTMLButtonElement>('.reproduzir')!;
+		const ver = figura.querySelector<HTMLButtonElement>('.ver')!;
+		const mostrar = (i: number) => {
+			const semana = d.semanas[i];
+			grafico?.instance?.setOption({ series: [{ data: serie(semana) }] });
+			faixa.value = String(semana);
+			rotulo.textContent = `SE ${semana}/${d.ano}`;
+			const url = new URL(location.href);
+			url.searchParams.set('semana', String(semana));
+			history.replaceState(null, '', url);
+		};
+		const rep = criarReproducao({
+			total: d.semanas.length,
+			inicio: d.semanas.indexOf(d.atual),
+			aoMudar: mostrar,
+			aoTocar: (tocando) => {
+				botao.textContent = tocando ? 'Pausar' : 'Reproduzir';
+				botao.setAttribute('aria-pressed', String(tocando));
+			},
+		});
+		// com JavaScript, o controle troca a semana na hora; o botão "Ver semana" deixa de ser preciso
+		botao.hidden = false;
+		ver.hidden = true;
+		botao.addEventListener('click', () => rep.alternar());
+		faixa.addEventListener('input', () => {
+			rep.pausar();
+			rep.ir(d.semanas.indexOf(Number(faixa.value)));
+		});
+	}
+</script>

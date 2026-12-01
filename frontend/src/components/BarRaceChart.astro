@@ -1,0 +1,185 @@
+---
+// Corrida do ranking anual: as regiões da maior para a menor incidência do ano, com as barras trocando
+// de posição de um ano para o outro. Uma cor só (a identidade está no nome da região, não na cor nem na
+// posição). As 10 primeiras no gráfico; a tabela do ano traz todas. Sem JavaScript: formulário GET com
+// o ano (?ano=). Com JavaScript: troca de ano e reprodução (nunca começa sozinha); com movimento
+// reduzido, sem a animação de troca de posição.
+import { formatarInteiro, formatarTaxa } from '../lib/format';
+import type { PosicaoRanking } from '../lib/ranking';
+import DataTable from './DataTable.astro';
+
+interface Props {
+	titulo: string;
+	subtitulo?: string;
+	ranking: ReadonlyMap<number, readonly PosicaoRanking[]>;
+	ano: number;
+	manter: Record<string, string>;
+	rotuloCasos: string;
+	rotuloRegiao: string;
+	fonte?: string;
+}
+const { titulo, subtitulo, ranking, ano, manter, rotuloCasos, rotuloRegiao, fonte } = Astro.props;
+
+const anos = [...ranking.keys()].sort((a, b) => a - b);
+const atual = ranking.has(ano) ? ano : (anos.at(-1) ?? ano);
+const dados = JSON.stringify({
+	anos,
+	atual,
+	rotuloCasos,
+	// por ano: [nome, incidência, casos]
+	porAno: Object.fromEntries(anos.map((a) => [a, ranking.get(a)!.map((p) => [p.nome, p.incidence, p.casos])])),
+}).replace(/</g, '\\u003c');
+const linhas = (ranking.get(atual) ?? []).map((p) => ({
+	posicao: `${p.posicao}º`,
+	regiao: p.nome,
+	incidencia: formatarTaxa(p.incidence),
+	casos: formatarInteiro(p.casos),
+}));
+---
+
+<figure class="ds-card ds-figure" data-grafico="corrida">
+	<div class="ds-figure__header">
+		<div>
+			<h2 class="ds-figure__title">{titulo}</h2>
+			{subtitulo && <p class="ds-figure__subtitle">{subtitulo}</p>}
+		</div>
+	</div>
+	<form class="controle" method="get" aria-label="Ano do ranking">
+		{Object.entries(manter).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+		<button type="button" class="ds-btn ds-btn--secondary reproduzir" aria-pressed="false" hidden>Reproduzir</button>
+		<label class="faixa">
+			<span class="ds-label-sm">Ano epidemiológico</span>
+			<input type="range" name="ano" min={anos[0] ?? atual} max={anos.at(-1) ?? atual} step="1" value={atual} />
+		</label>
+		<output class="rotulo-ano" aria-live="polite">{atual}</output>
+		<button type="submit" class="ds-btn ds-btn--ghost ver">Ver ano</button>
+	</form>
+	<div class="ds-figure__plot" style="--plot-height: 380px" role="img" aria-label={`${titulo}, ${atual}: 10 maiores incidências; ranking completo na tabela.`}></div>
+	<div class="ds-figure__fallback">
+		<DataTable
+			colunas={[
+				{ chave: 'posicao', rotulo: 'Posição' },
+				{ chave: 'regiao', rotulo: rotuloRegiao },
+				{ chave: 'incidencia', rotulo: 'Incidência /100 mil', numerica: true },
+				{ chave: 'casos', rotulo: rotuloCasos, numerica: true },
+			]}
+			linhas={linhas}
+			legenda={`${titulo}, ${atual}`}
+			compacta
+			rolagem
+		/>
+	</div>
+	{fonte && <figcaption class="ds-figure__caption"><span>{fonte}</span></figcaption>}
+	<script is:inline type="application/json" data-corrida set:html={dados} />
+</figure>
+
+<style>
+	.controle {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: var(--space-3);
+	}
+	.faixa {
+		display: grid;
+		gap: var(--space-1);
+		flex: 1 1 200px;
+		min-width: 0;
+	}
+	.faixa input {
+		width: 100%;
+	}
+	.rotulo-ano {
+		font-variant-numeric: tabular-nums;
+		font-weight: var(--weight-semibold);
+		min-width: 5ch;
+	}
+</style>
+
+<script>
+	import { BarChart } from 'echarts/charts';
+	import { GridComponent, TooltipComponent } from 'echarts/components';
+	import * as echarts from 'echarts/core';
+	import { SVGRenderer } from 'echarts/renderers';
+
+	import { criarReproducao, movimentoReduzido } from '../lib/reproducao';
+	import { fmt } from '../scripts/ds/ds.js';
+	import { mountChart, tooltipHTML } from '../scripts/ds/echarts-theme.js';
+
+	echarts.use([BarChart, GridComponent, TooltipComponent, SVGRenderer]);
+
+	type Dados = { anos: number[]; atual: number; rotuloCasos: string; porAno: Record<string, [string, number, number][]> };
+	const TOPO = 10;
+
+	for (const figura of document.querySelectorAll<HTMLElement>('figure[data-grafico="corrida"]')) {
+		const json = figura.querySelector('script[data-corrida]')?.textContent;
+		const plot = figura.querySelector<HTMLElement>('.ds-figure__plot');
+		if (!json || !plot) continue;
+		const d: Dados = JSON.parse(json);
+		if (!d.anos.length) continue;
+		const reduzido = movimentoReduzido();
+		const doAno = (ano: number) => d.porAno[ano] ?? [];
+		const max = Math.max(1, ...Object.values(d.porAno).flatMap((l) => l.map(([, inc]) => inc)));
+
+		const grafico = mountChart(echarts, plot, (v: { categorical: string[]; ink2: string }) => ({
+			animation: !reduzido,
+			animationDuration: 0,
+			animationDurationUpdate: reduzido ? 0 : 600,
+			animationEasingUpdate: 'linear',
+			grid: { left: 8, right: 72, top: 8, bottom: 8, containLabel: true },
+			tooltip: {
+				trigger: 'item',
+				formatter: (p: { data: { value: number; casos: number }; name: string; color: string }) =>
+					tooltipHTML(p.name, [
+						{ label: 'Incidência /100 mil', value: fmt.dec(p.data.value), color: p.color },
+						{ label: d.rotuloCasos, value: fmt.int(p.data.casos), color: p.color },
+					]),
+			},
+			// escala fixa do maior valor da série toda: a barra de um ano compara com a de outro
+			xAxis: { type: 'value', max, axisLabel: { formatter: (n: number) => fmt.compact(n) } },
+			yAxis: { type: 'category', inverse: true, max: TOPO - 1, axisLine: { show: false }, animationDuration: 300, animationDurationUpdate: 300 },
+			series: [
+				{
+					type: 'bar',
+					realtimeSort: true,
+					color: v.categorical[0],
+					itemStyle: { borderRadius: [0, 4, 4, 0] },
+					label: { show: true, position: 'right', color: v.ink2, valueAnimation: !reduzido, formatter: (p: { value: number }) => fmt.dec(p.value) },
+					data: doAno(d.atual).map(([nome, inc, casos]) => ({ name: nome, value: inc, casos })),
+					encode: { x: 'value', y: 'name' },
+				},
+			],
+		}));
+
+		const faixa = figura.querySelector<HTMLInputElement>('input[name="ano"]')!;
+		const rotulo = figura.querySelector<HTMLOutputElement>('.rotulo-ano')!;
+		const botao = figura.querySelector<HTMLButtonElement>('.reproduzir')!;
+		const ver = figura.querySelector<HTMLButtonElement>('.ver')!;
+		const mostrar = (i: number) => {
+			const ano = d.anos[i];
+			grafico?.instance?.setOption({ series: [{ data: doAno(ano).map(([nome, inc, casos]) => ({ name: nome, value: inc, casos })) }] });
+			faixa.value = String(ano);
+			rotulo.textContent = String(ano);
+			const url = new URL(location.href);
+			url.searchParams.set('ano', String(ano));
+			history.replaceState(null, '', url);
+		};
+		const rep = criarReproducao({
+			total: d.anos.length,
+			inicio: d.anos.indexOf(d.atual),
+			intervaloMs: 1200,
+			aoMudar: mostrar,
+			aoTocar: (tocando) => {
+				botao.textContent = tocando ? 'Pausar' : 'Reproduzir';
+				botao.setAttribute('aria-pressed', String(tocando));
+			},
+		});
+		botao.hidden = false;
+		ver.hidden = true;
+		botao.addEventListener('click', () => rep.alternar());
+		faixa.addEventListener('input', () => {
+			rep.pausar();
+			rep.ir(d.anos.indexOf(Number(faixa.value)));
+		});
+	}
+</script>

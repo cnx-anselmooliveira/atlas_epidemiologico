@@ -1,0 +1,98 @@
+---
+// Evolução: o mapa das regiões semana a semana no ano (com reprodução) e a corrida do ranking de
+// incidência ano a ano. ?pais= (padrão br), ?ano= (padrão: o último com dados; vale para o mapa e
+// para a corrida), ?semana= (padrão: a última do ano com dados).
+import BackendError from '../components/BackendError.astro';
+import BarRaceChart from '../components/BarRaceChart.astro';
+import CountrySwitcher from '../components/CountrySwitcher.astro';
+import EmptyState from '../components/EmptyState.astro';
+import Icon from '../components/Icon.astro';
+import PageHeader from '../components/PageHeader.astro';
+import SourceNote from '../components/SourceNote.astro';
+import TimelineMap from '../components/TimelineMap.astro';
+import { PAIS_PADRAO, nomeDaRegiao, paisDaUrl } from '../data/paises';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { geoDoPais } from '../lib/geo';
+import { rankingAnual } from '../lib/ranking';
+import { gold } from '../lib/server/gold';
+import { carregar } from '../lib/server/pagina';
+
+const pais = paisDaUrl(Astro.url);
+const { dados } = pais;
+const param = Astro.url.searchParams;
+const casosDe = (s: { probable_cases?: number; confirmed_cases?: number }) => s[dados.colunaCasos] ?? 0;
+// geometria das regiões: o Brasil no asset do site; a Argentina pela API (/geo/ar.json)
+const geo = geoDoPais(pais.codigo);
+
+const carga = await carregar(Astro, async () => {
+	const g = (await gold()).pais(pais.codigo);
+	const anuais = await g.anual();
+	const anos = [...new Set(anuais.map((a) => a.epi_year))].sort((a, b) => a - b);
+	const pedido = Number(param.get('ano'));
+	const ano = anos.includes(pedido) ? pedido : (anos.at(-1) ?? new Date().getFullYear());
+	return { anuais, anos, ano, semanas: anos.length ? await g.regioes(ano) : [] };
+});
+
+const semanasDoAno = [...new Set((carga?.semanas ?? []).map((s) => s.epi_week))].sort((a, b) => a - b);
+const pedida = Number(param.get('semana'));
+const semana = semanasDoAno.includes(pedida) ? pedida : (semanasDoAno.at(-1) ?? 1);
+const regioes = dados.regioes.filter((r) => (carga?.semanas ?? []).some((s) => s.uf === r.sigla));
+const valores = (carga?.semanas ?? []).map((s) => ({ uf: s.uf!, semana: s.epi_week, incidencia: s.incidence, casos: casosDe(s) }));
+const ranking = rankingAnual(
+	(carga?.anuais ?? []).map((a) => ({ uf: a.uf, epi_year: a.epi_year, incidence: a.incidence, casos: casosDe(a) })),
+	(uf) => nomeDaRegiao(pais, uf),
+);
+const manterPais: Record<string, string> = pais.codigo === PAIS_PADRAO ? {} : { pais: pais.codigo };
+const titulo = 'Evolução';
+const rotuloCasos = dados.rotuloCasos[0].toUpperCase() + dados.rotuloCasos.slice(1);
+const fonte = `Fonte: ${dados.fonte}.`;
+---
+
+<BaseLayout titulo={`${titulo} · ${pais.nome}`} descricao={`A dengue se espalhando pelo mapa de ${pais.nome} semana a semana e o ranking das regiões ano a ano.`}>
+	<PageHeader titulo={titulo} subtitulo={`A dengue se espalhando pelo mapa semana a semana e o ranking das regiões ano a ano — ${pais.nome}.`}>
+		<Fragment slot="meta">
+			{carga?.anuais[0] && <SourceNote geradoEm={carga.anuais[0].gold_generated_at} fonte={pais.codigo === 'br' ? 'SINAN' : 'SNVS'} />}
+		</Fragment>
+		<div slot="acoes" class="ds-stack">
+			<CountrySwitcher atual={pais.codigo} url={Astro.url} />
+		</div>
+		<div class="ds-callout" role="note">
+			<Icon nome="info" />
+			<div>{dados.aviso}</div>
+		</div>
+	</PageHeader>
+
+	<div class="ds-container ds-stack ds-stack--xl ds-main">
+		{carga === null && <BackendError />}
+		{carga && carga.anos.length === 0 && <EmptyState texto={`Não há dados para ${pais.nome}.`} />}
+		{
+			carga && carga.anos.length > 0 && (
+				<>
+					<TimelineMap
+						titulo={`Incidência por semana — ${pais.nome}, ${carga.ano}`}
+						subtitulo="Mesmas faixas em todas as semanas: a cor muda quando a incidência muda."
+						ano={carga.ano}
+						semana={semana}
+						regioes={regioes.map((r) => ({ uf: r.sigla, nome: r.nome }))}
+						valores={valores}
+						geo={geo}
+						manter={{ ...manterPais, ano: String(carga.ano) }}
+						rotuloCasos={rotuloCasos}
+						rotuloRegiao={dados.rotuloRegiao}
+						fonte={fonte}
+					/>
+					<BarRaceChart
+						titulo={`Ranking de incidência por ${dados.rotuloRegiao === 'UF' ? 'UF' : dados.rotuloRegiao.toLowerCase()}`}
+						subtitulo={`${rotuloCasos} por 100 mil habitantes no ano; as 10 maiores no gráfico, todas na tabela.`}
+						ranking={ranking}
+						ano={carga.ano}
+						manter={{ ...manterPais, semana: String(semana) }}
+						rotuloCasos={rotuloCasos}
+						rotuloRegiao={dados.rotuloRegiao}
+						fonte={fonte}
+					/>
+				</>
+			)
+		}
+	</div>
+</BaseLayout>
